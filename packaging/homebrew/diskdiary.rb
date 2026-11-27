@@ -5,8 +5,8 @@
 class Diskdiary < Formula
   desc "Time Machine-style versioned backups from one disk to another"
   homepage "https://github.com/InfinityFactory/diskdiary"
-  url "https://github.com/InfinityFactory/diskdiary/releases/download/v1.2.2/diskdiary-1.2.2-source.tar.gz"
-  sha256 "d143a1f65b66a334f7c9e05783bbf5f5fcddf3cd1b9d8fe632c6b7ca5e3421c3"
+  url "https://github.com/InfinityFactory/diskdiary/releases/download/v1.2.3/diskdiary-1.2.3-source.tar.gz"
+  sha256 "8c2eeb05d75daa75c62020497850ec7e5e7701b9a5ea59c8a99e3d34cd761963"
   license "GPL-3.0-only"
   head "https://github.com/InfinityFactory/diskdiary.git", branch: "main"
 
