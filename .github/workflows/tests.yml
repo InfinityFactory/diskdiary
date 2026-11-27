@@ -1,0 +1,19 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  cli:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install rsync 3
+        run: brew install rsync
+      - name: Build the Swift engine
+        run: zsh tests/stage-engine.zsh
+      - name: Core checks
+        run: cd gui && swift build -c release --product core-checks && "$(swift build -c release --show-bin-path)/core-checks"
+      - name: Run tests
+        run: DD=$PWD/gui/.build/engine/diskdiary zsh tests/run-tests.zsh

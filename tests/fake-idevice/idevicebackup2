@@ -1,0 +1,33 @@
+#!/bin/zsh
+# Fake idevicebackup2 for tests/run-tests.zsh: -u UDID [-n] backup DIR. Writes a small
+# backup, changing existing files in place like the real tool. FAKE_RUN: a
+# number that makes each backup differ; FAKE_DISCONNECT: fail halfway;
+# FAKE_LOCKED: refused because the iPhone is locked; FAKE_BIG: the size of 00/big.
+print -r -- "idevicebackup2 $*" >> ${FAKE_IDEVICE_LOG:-/dev/null}
+udid="" dir=""
+while (( $# )); do
+  case $1 in -u) udid=$2; shift 2 ;; backup) dir=$2; shift 2 ;; *) shift ;; esac
+done
+[[ -n $udid && -d $dir ]] || { print "ERROR: bad arguments"; exit 1; }
+if [[ -n ${FAKE_LOCKED-} ]]; then
+  print "ErrorCode 208: Device locked (MBErrorDomain/208)"; print "Backup Failed (Error Code 208)."; exit 48
+fi
+d=$dir/$udid
+mkdir -p $d/00 $d/ab
+plist() { print -r -- '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict>'"$1"'</dict></plist>'; }
+plist "<key>SnapshotState</key><string>new</string>" > $d/Status.plist
+# Like the real tool: a bar for each batch of files ("(x/y)") and one for the
+# whole backup ("Finished").
+print -n "Receiving files"$'\n'"[===       ]  30% (1.2 MB/4.0 MB)"$'\r'"[==========] 100% (4.0 MB/4.0 MB)"$'\n'"[=====     ]  50% Finished"$'\n'
+# Like the real tool, existing files are changed where they are.
+print -r -- "backup ${FAKE_RUN:-1}" >> $d/Manifest.db
+[[ -f $d/00/big ]] || head -c ${FAKE_BIG:-300000} /dev/urandom > $d/00/big
+print -r -- "${FAKE_RUN:-1}" > $d/ab/changes
+if [[ -n ${FAKE_DISCONNECT-} ]]; then
+  print "ERROR: Device disconnected"; exit 255
+fi
+plist "<key>Device Name</key><string>Fake iPhone</string>" > $d/Info.plist
+plist "<key>IsEncrypted</key><${FAKE_ENCRYPT:-false}/>" > $d/Manifest.plist
+plist "<key>SnapshotState</key><string>finished</string><key>Date</key><date>2026-11-13T10:00:0${FAKE_RUN:-1}Z</date>" > $d/Status.plist
+print "[==========] 100% Finished"
+print "Backup Successful."

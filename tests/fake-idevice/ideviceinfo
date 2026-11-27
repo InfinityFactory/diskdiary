@@ -1,0 +1,6 @@
+#!/bin/zsh
+# Fake ideviceinfo: WillEncrypt from FAKE_ENCRYPT (default false), DeviceName.
+case ${@[-1]} in
+  WillEncrypt) print -r -- ${FAKE_ENCRYPT:-false} ;;
+  DeviceName) print -r -- "Fake iPhone" ;;
+esac

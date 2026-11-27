@@ -1,0 +1,146 @@
+# diskdiary configuration
+#
+# Copy to ~/.config/diskdiary/config and edit. Lines starting with # are
+# comments. Paths may contain spaces; do not quote them (quotes are allowed
+# but not needed). A leading ~ means your home folder.
+
+[global]
+# Path to rsync 3 or newer. Default: Homebrew's rsync if installed.
+# rsync = /opt/homebrew/bin/rsync
+
+# Where logs are written.
+# log_dir = ~/Library/Logs/diskdiary
+
+# Show macOS notifications when a backup finishes or fails (yes/no).
+# With DiskDiary.app installed they come from the app and show its icon.
+notify = yes
+
+# Advanced: keep rsync's own output of each backup in LOG_DIR/rsync/JOB.log,
+# one line per file copied (rsync's --itemize-changes) and its statistics,
+# shown live in the app's rsync Output window. rsync writes it itself, so it
+# costs the backup little. Each backup replaces it; at the end only the last
+# rsync_log_mb MB are kept.
+# rsync_log = no
+# rsync_log_mb = 20
+
+
+# One [job NAME] section per backup. NAME: letters, digits, . _ -
+[job data]
+# Folder or volume to back up.
+source = /Volumes/DataDisk
+
+# Folder that will hold the snapshots. Run `diskdiary init data` once to
+# prepare it: backups only ever write to a folder that has been initialised.
+dest = /Volumes/BackupDisk/diskdiary/data
+
+# Optional extra safety: only back up if the volumes have these UUIDs
+# (shown by `diskdiary check`).
+# source_uuid = 00000000-0000-0000-0000-000000000000
+# dest_uuid = 00000000-0000-0000-0000-000000000000
+
+# Exclusions, rsync syntax, one per line. A leading / anchors the pattern at
+# the top of the source. macOS system folders (.Spotlight-V100, .fseventsd,
+# .Trashes, ...) are excluded automatically unless default_excludes = no.
+# exclude = /Caches/
+# exclude = *.tmp
+# `diskdiary changes JOB` shows which folders take new space in every backup.
+
+# Caches that apps rebuild (Library/Caches, .Trash, .cache, Xcode
+# DerivedData, *.tmp, ...) are skipped at any depth unless skip_caches = no.
+# skip_caches = yes
+
+# Also skip the items that apps mark as "do not back up", like Time Machine
+# does. They are found with Spotlight, so the source must be indexed.
+# skip_backup_excluded = no
+
+# When the source is a whole disk, other disks mounted inside it are left
+# out (rsync --one-file-system). Set to yes to copy them too.
+# cross_mounts = no
+
+# Retention, like Time Machine: always keep the keep_last most recent
+# snapshots, plus the newest snapshot of each of the last N hours / days /
+# weeks / months / years. 0 disables a rule (keep_last is at least 1).
+# Defaults shown.
+keep_last = 10
+keep_hourly = 24
+keep_daily = 30
+keep_weekly = 12
+keep_monthly = 24
+keep_yearly = 10
+
+# Automatic runs (launchd): back up when the disks are connected, at most
+# once every min_interval minutes. Manual `diskdiary run` always runs.
+auto = yes
+min_interval = 60
+
+# After an automatic backup, read back a random 5% of the files and compare
+# them with the source, once every this many days (0: never). The whole
+# backup is checked with `diskdiary verify --full JOB`.
+# verify_every = 30
+
+# If set, delete the oldest snapshots before a backup until at least this
+# many GB are free on the destination. The latest snapshot is never
+# deleted; if that is not enough, diskdiary warns and backs up anyway.
+# min_free_gb = 50
+
+# Refuse to save a snapshot when the source has lost more than this percent
+# of its files since the last snapshot (a failing or wrong disk). The copy is
+# kept; `diskdiary run --accept-shrink data` saves it. 0 turns this off.
+# max_shrink = 50
+
+# Extra rsync options, e.g. to also keep permissions and hard links.
+# `diskdiary check` warns about options that damage snapshots (--inplace).
+# rsync_options = --perms --hard-links
+
+
+# An iPhone backup (see docs/how-it-works.md, "iPhone backups"). No source:
+# the device's UDID instead (`diskdiary iphone-devices` lists them).
+# iphone_mode = finder: after Finder backs up the iPhone to this Mac, keep
+#   a snapshot of that backup on the backup disk. Needs Full Disk Access.
+# iphone_mode = direct: back up the iPhone itself with libimobiledevice
+#   (brew install libimobiledevice) while it is connected and unlocked.
+# [job iphone]
+# kind = iphone
+# iphone_mode = finder
+# device = 00008110-001A2B3C4D5E6F70
+# dest = /Volumes/BackupDisk/diskdiary/iphone
+# Finder mode only: delete Finder's backup from this Mac once a snapshot
+# holds it, read back and checked. The snapshot is then the only copy.
+# delete_source = no
+# Direct mode backs up at most once a day unless min_interval says otherwise.
+# min_interval = 1440
+
+
+# Import photos and videos from an iPhone connected by cable into one folder
+# (see docs/how-it-works.md, "Photo imports"). Needs the DiskDiary app:
+# it does the import with ImageCaptureCore, like Image Capture. Each item
+# is copied once; the folder keeps the list in .diskdiary-photos.json.
+# [photos iphone-photos]
+# Optional: only this iPhone (its UDID). Empty: any iPhone connected by cable.
+# device = 00008110-001A2B3C4D5E6F70
+# folder = /Volumes/Photos/iPhone
+# One folder per year (2025, 2026, ...) instead of all in the folder itself.
+# by_year = no
+# After each import, delete from the iPhone what an EARLIER import copied
+# and that is still in the folder, unchanged. With iCloud Photos this also
+# deletes it from iCloud and every device. Off by default.
+# delete_from_device = no
+# A file already in the folder with the same name, size and date taken is
+# taken as the copy without downloading the item (a byte-by-byte comparison
+# is still made before deleting it from the iPhone). yes: always download
+# and compare the bytes, which is slow for a large library.
+# compare_contents = no
+# Automatic imports, at most every min_interval minutes (default 60).
+# auto = yes
+# min_interval = 60
+
+
+# Keep a disk spinning: some USB enclosures spin disks down after a few
+# minutes of inactivity no matter what macOS says. diskdiary writes a tiny
+# hidden file (.diskdiary-keepalive) every `interval` seconds while the
+# volume is mounted.
+# [keepalive backupdisk]
+# volume = /Volumes/BackupDisk
+# interval = 60
+# Optional: only when the volume has this UUID (see `diskdiary check`).
+# volume_uuid = 00000000-0000-0000-0000-000000000000

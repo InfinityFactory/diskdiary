@@ -1,0 +1,87 @@
+import AppKit
+import DiskdiaryCore
+import SwiftUI
+
+/// Settings → About: what DiskDiary is, its version, author, licence and links.
+struct AboutTab: View {
+    @Environment(AppModel.self) private var model
+
+    static let homepage = "https://github.com/InfinityFactory/diskdiary"
+
+    private var info: [String: Any] { Bundle.main.infoDictionary ?? [:] }
+    private var appVersion: String { info["CFBundleShortVersionString"] as? String ?? "?" }
+    private var build: String { info["CFBundleVersion"] as? String ?? "?" }
+    private var copyright: String { info["NSHumanReadableCopyright"] as? String ?? "" }
+    /// The command can be another copy than the built-in one (Settings → General).
+    private var cliVersion: String? { model.status?.version }
+
+    /// One line to paste into a bug report.
+    private var versionLine: String {
+        let os = ProcessInfo.processInfo.operatingSystemVersion
+        let cli = cliVersion.map { $0 == appVersion ? "" : ", diskdiary \($0)" } ?? ""
+        return "DiskDiary \(appVersion) (build \(build))\(cli), macOS \(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                HStack(alignment: .center, spacing: 16) {
+                    Image(nsImage: NSApp.applicationIconImage)
+                        .resizable()
+                        .frame(width: 72, height: 72)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("DiskDiary").font(.title.weight(.semibold))
+                        Text("Time Machine-style versioned backups between disks, for your iPhone and its photos too.")
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            Section {
+                LabeledContent("Version") {
+                    Text("\(appVersion) (build \(build))").textSelection(.enabled)
+                }
+                if let cli = cliVersion, cli != appVersion {
+                    LabeledContent("diskdiary command") { Text(cli).textSelection(.enabled) }
+                }
+                LabeledContent("Author") { Text("Infinity Factory") }
+                if !copyright.isEmpty {
+                    LabeledContent("Copyright") { Text(copyright).multilineTextAlignment(.trailing) }
+                }
+                LabeledContent("Version info") {
+                    Button("Copy") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(versionLine, forType: .string)
+                    }
+                    .help("Copy the version of DiskDiary and macOS, for a bug report")
+                }
+            }
+            Section("Licence") {
+                Text("DiskDiary is free software: you can use, study, share and change it under the GNU General Public License, version 3 only. It comes with no warranty.")
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("The name DiskDiary and its logo are not covered by the GPL.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Backups are made by rsync (GPL v3); iPhone backups use libimobiledevice (LGPL v2.1).")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Section("Links") {
+                link("Website", Self.homepage)
+                link("What's new", Self.homepage + "/blob/main/CHANGELOG.md")
+                link("Report a problem", Self.homepage + "/issues")
+                link("Licence", Self.homepage + "/blob/main/LICENSE")
+                link("Name and logo", Self.homepage + "/blob/main/TRADEMARKS.md")
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func link(_ title: String, _ url: String) -> some View {
+        LabeledContent(title) {
+            if let u = URL(string: url) { Link("Open", destination: u).help(url) }
+        }
+    }
+}

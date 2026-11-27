@@ -1,0 +1,57 @@
+# Homebrew formula for diskdiary. gui/make-release.sh sets url and sha256 to
+# the release's source tarball; copy the file to the tap repository
+# (InfinityFactory/homebrew-tap, file Formula/diskdiary.rb). See
+# docs/releasing.md.
+class Diskdiary < Formula
+  desc "Time Machine-style versioned backups from one disk to another"
+  homepage "https://github.com/InfinityFactory/diskdiary"
+  url "https://github.com/InfinityFactory/diskdiary/releases/download/v1.2.2/diskdiary-1.2.2-source.tar.gz"
+  sha256 "d143a1f65b66a334f7c9e05783bbf5f5fcddf3cd1b9d8fe632c6b7ca5e3421c3"
+  license "GPL-3.0-only"
+  head "https://github.com/InfinityFactory/diskdiary.git", branch: "main"
+
+  # diskdiary is a Swift program; it is built here with the Command Line
+  # Tools (or Xcode) and needs macOS 26, like the app.
+  depends_on macos: :tahoe
+  depends_on "rsync"
+
+  def install
+    cd "gui" do
+      system "swift", "build", "--disable-sandbox", "-c", "release", "--product", "diskdiary-cli"
+      bin_path = Utils.safe_popen_read("swift", "build", "-c", "release", "--show-bin-path").chomp
+      bin.install "#{bin_path}/diskdiary-cli" => "diskdiary"
+      rm_r ".build"
+    end
+    # The sources of the menu-bar app stay in share/diskdiary, so that
+    # `diskdiary-app` can build it on this Mac.
+    pkgshare.install "gui", "install.sh"
+    (bin/"diskdiary-app").write <<~SH
+      #!/bin/zsh
+      # Build the DiskDiary menu-bar app on this Mac and install it in /Applications.
+      exec /bin/zsh "#{opt_pkgshare}/install.sh" --source "#{opt_pkgshare}" "$@"
+    SH
+  end
+
+  def caveats
+    <<~EOS
+      To install the menu-bar app, run:
+        diskdiary-app
+      It is built and signed on this Mac, so macOS does not block it.
+      Run it again after `brew upgrade diskdiary`.
+
+      To get started with the command line tool, see:
+        #{homepage}#quick-start
+    EOS
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{bin}/diskdiary --version")
+    (testpath/"config").write <<~INI
+      [job demo]
+      source = #{testpath}/src
+      dest = #{testpath}/dst
+    INI
+    (testpath/"src").mkpath
+    assert_match "config OK", shell_output("#{bin}/diskdiary --config #{testpath}/config check 2>&1")
+  end
+end

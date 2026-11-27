@@ -1,0 +1,7 @@
+#!/bin/zsh
+# Fake idevice_id: -l prints $FAKE_USB, -n prints $FAKE_WIFI (UDIDs).
+case $1 in
+  -l) [[ -n ${FAKE_USB-} ]] && print -rl -- ${=FAKE_USB} ;;
+  -n) [[ -n ${FAKE_WIFI-} ]] && print -rl -- ${=FAKE_WIFI} ;;
+esac
+exit 0

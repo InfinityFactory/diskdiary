@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Copyright (c) 2026 Infinity Factory. Part of the DiskDiary logo: not covered by the GPL, see TRADEMARKS.md. -->
+  <!-- DiskDiary: a diary with a disk on the cover; the hand points back in time. -->
+  <defs>
+    <linearGradient id="paper" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFAF1"/><stop offset="1" stop-color="#F1E5D1"/>
+    </linearGradient>
+    <linearGradient id="cover" x1="300" y1="140" x2="780" y2="812" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#2B3D66"/><stop offset="1" stop-color="#18243F"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="420" y1="300" x2="680" y2="640" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F8D57E"/><stop offset="0.55" stop-color="#E3A93B"/><stop offset="1" stop-color="#C98A24"/>
+    </linearGradient>
+    <linearGradient id="ribbon" x1="0" y1="800" x2="0" y2="910" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#B8141C"/><stop offset="0.3" stop-color="#E8202A"/>
+    </linearGradient>
+    <filter id="shadow" x="52" y="72" width="920" height="920" filterUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="20"/></filter>
+    <filter id="soft" x="200" y="100" width="700" height="800" filterUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="12"/></filter>
+  </defs>
+  <rect x="100" y="116" width="824" height="824" rx="185" fill="#000" fill-opacity="0.22" filter="url(#shadow)"/>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#paper)"/>
+  <!-- The book, ribbon included, spans x 248-808 and y 140-908 below:
+       the group centres that box on the icon and makes it 5% smaller, so
+       the margins match on all four sides. -->
+  <g transform="translate(512 512) scale(0.95) translate(-528 -524)">
+  <!-- The book is drawn in one oblique view: the back cover is the front
+       cover moved by (28, 30), so the thickness shows on the right and at
+       the bottom, and the spine wraps round the bottom-left corner. -->
+  <rect x="262" y="170" width="560" height="690" rx="40" fill="#000" fill-opacity="0.25" filter="url(#soft)"/>
+  <!-- back cover -->
+  <path d="M294 170H772Q808 170 808 206V806Q808 842 772 842H294Q276 842 276 824V188Q276 170 294 170Z" fill="#141D33"/>
+  <!-- pages: the front block moved back between the covers -->
+  <path d="M773 153L795 177V829L773 805Z" fill="#F6EEDF"/>
+  <path d="M261 805H773L795 829H283Z" fill="#EFE4D0"/>
+  <path d="M780 161V812M788 170V820" stroke="#D8C9AE" stroke-width="3"/>
+  <path d="M272 813H781M279 821H788" stroke="#D8C9AE" stroke-width="3"/>
+  <!-- ribbon bookmark coming out of the pages -->
+  <path d="M628 812H708V908L668 878L628 908Z" fill="url(#ribbon)"/>
+  <!-- spine: its bottom end joins the two covers -->
+  <path d="M248 794L276 824Q276 842 294 842H346L318 812V794Z" fill="#0F1628"/>
+  <!-- front cover -->
+  <path d="M248 158Q248 140 266 140H744Q780 140 780 176V776Q780 812 744 812H266Q248 812 248 794Z" fill="url(#cover)"/>
+  <path d="M248 158Q248 140 266 140H318V812H266Q248 812 248 794Z" fill="#141D33"/>
+  <path d="M318 140V812" stroke="#000" stroke-opacity="0.25" stroke-width="6"/>
+  <path d="M248 236H318M248 262H318M248 690H318M248 716H318" stroke="#3E5487" stroke-width="10"/>
+  <!-- disk on the cover -->
+  <circle cx="549" cy="476" r="178" fill="url(#gold)"/>
+  <circle cx="549" cy="476" r="146" fill="none" stroke="#000" stroke-opacity="0.10" stroke-width="5"/>
+  <circle cx="549" cy="476" r="112" fill="none" stroke="#000" stroke-opacity="0.10" stroke-width="5"/>
+  <circle cx="549" cy="476" r="68" fill="#FBF3E6"/>
+  <path d="M549 476L462 408" stroke="#E8202A" stroke-width="20" stroke-linecap="round"/>
+  <circle cx="549" cy="476" r="22" fill="#1B1C1F"/>
+  </g>
+</svg>
