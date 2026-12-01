@@ -194,8 +194,9 @@ snapshots keep it.
   use, and **Find on Connected Disks…** to set up backups that were made on
   another Mac.
 - **About**: the version and build number, the author, the licence, links
-  to the website, the changelog and the issue tracker, and **Copy** to put
-  the versions of DiskDiary and macOS on the clipboard for a bug report.
+  to the website, the changelog and the issue tracker. The button next to
+  the version puts the versions of DiskDiary and macOS on the clipboard,
+  for a bug report.
 
 Changes to the config are checked by the app and then by `diskdiary check`
 before they are saved. If a check fails nothing is written and the error is

@@ -41,7 +41,18 @@ struct AboutTab: View {
             }
             Section {
                 LabeledContent("Version") {
-                    Text("\(appVersion) (build \(build))").textSelection(.enabled)
+                    HStack(spacing: 8) {
+                        Text("\(appVersion) (build \(build))").textSelection(.enabled)
+                        Button {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(versionLine, forType: .string)
+                        } label: {
+                            Image(systemName: "doc.on.doc")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Copy the version of DiskDiary and macOS, for a bug report")
+                        .accessibilityLabel("Copy version info")
+                    }
                 }
                 if let cli = cliVersion, cli != appVersion {
                     LabeledContent("diskdiary command") { Text(cli).textSelection(.enabled) }
@@ -49,13 +60,6 @@ struct AboutTab: View {
                 LabeledContent("Author") { Text("Infinity Factory") }
                 if !copyright.isEmpty {
                     LabeledContent("Copyright") { Text(copyright).multilineTextAlignment(.trailing) }
-                }
-                LabeledContent("Version info") {
-                    Button("Copy") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(versionLine, forType: .string)
-                    }
-                    .help("Copy the version of DiskDiary and macOS, for a bug report")
                 }
             }
             Section("Licence") {

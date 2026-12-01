@@ -3,6 +3,13 @@
 All notable changes are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.3.2 - 2026-12-01
+
+- Settings → About: the button that copies the version for a bug report
+  is next to the version itself. Before, it was a row of its own named
+  "Version info" that showed only a **Copy** button, which read as if the
+  version were missing.
+
 ## 1.3.1 - 2026-12-01
 
 - DiskDiary is described by what it does: versioned backups of folders,
