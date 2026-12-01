@@ -60,6 +60,10 @@ writes into a folder it did not prepare itself.
 The source or the backup disk is not connected, or its UUID does not match
 `source_uuid` / `dest_uuid`. `diskdiary status` says which.
 
+If the UUID of a folder on the startup disk does not match, it may have been
+saved by a version before 1.3.3: in the job's settings, under **Advanced**,
+press **Use current** again and save.
+
 ## The backup disk is exFAT or FAT
 
 `init` and backups refuse it ("format it as APFS (or Mac OS Extended)"):

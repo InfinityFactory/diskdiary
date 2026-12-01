@@ -52,6 +52,10 @@ check("saving keeps excludes added elsewhere meanwhile", merged.keepLast == "5" 
 check("nearest existing folder", Paths.existingAncestor("/private/tmp/no/such/folder") == "/private/tmp"
       && Paths.existingAncestor("~/no-such-folder-here") == FileManager.default.homeDirectoryForCurrentUser.path)
 
+let home = FileManager.default.homeDirectoryForCurrentUser
+check("the UUID of a folder is its volume's, also on the startup disk", Volume.uuid(for: home.path) != nil
+      && Volume.uuid(for: home.path) == (try? home.resourceValues(forKeys: [.volumeUUIDStringKey]))?.volumeUUIDString)
+
 print("INI editing")
 let original = """
 # my config

@@ -321,6 +321,32 @@ check "skip_caches = no keeps caches" test -e "$DEST/$(readlink "$DEST/latest")/
 write_conf
 check "spotlight status names the backup disk" eval '[[ $(dd_ spotlight status main) == *"$DSTROOT: Spotlight indexing"* ]]'
 
+print "two folders on the startup disk"
+mkdir -p "$TMP/same/src"; print hello > "$TMP/same/src/a.txt"
+DATAUUID=$(diskutil info -plist "$(stat -f %Sd -- "$TMP")" | plutil -extract VolumeUUID raw -o - -)
+cat > "$TMP/same/config" <<EOF
+[global]
+notify = no
+log_dir = $TMP/same/logs
+
+[job same]
+source = $TMP/same/src
+dest = $TMP/same/dst
+source_uuid = $DATAUUID
+dest_uuid = $DATAUUID
+allow_internal = yes
+EOF
+same_() { "$DD" --config "$TMP/same/config" "$@"; }
+check "init" eval 'same_ --quiet init same'
+check "run succeeds" eval 'same_ --quiet run same'
+S1=$(readlink "$TMP/same/dst/latest")
+check "the file is in the snapshot" eval '[[ $(<"$TMP/same/dst/$S1/a.txt") == hello ]]'
+sleep 1; print new > "$TMP/same/src/b.txt"
+check "second run succeeds" eval 'same_ --quiet run same'
+S2=$(readlink "$TMP/same/dst/latest")
+check "unchanged files are hard links" eval '[[ $S1 != $S2 && $(inode "$TMP/same/dst/$S1/a.txt") == $(inode "$TMP/same/dst/$S2/a.txt") ]]'
+check "verify passes" eval 'same_ --quiet verify same'
+
 print "repeated skips"
 write_conf "dest_uuid = 00000000-0000-0000-0000-000000000000"
 dd_ auto 2>/dev/null; dd_ auto 2>/dev/null

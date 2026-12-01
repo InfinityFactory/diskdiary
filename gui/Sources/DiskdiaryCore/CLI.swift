@@ -186,14 +186,23 @@ public enum Paths {
 
 /// Volume details via `diskutil info -plist`.
 public enum Volume {
-    /// PATH can be any folder on the volume: diskutil only takes a mount
-    /// point or a device, so it gets the folder's volume.
+    /// The device name of the volume holding PATH (stat -f %Sd), or nil.
+    public static func deviceName(_ path: String) -> String? {
+        var st = stat()
+        guard stat(path, &st) == 0, let n = devname(st.st_dev, S_IFBLK) else { return nil }
+        let s = String(cString: n)
+        return s.isEmpty || s == "??" || s == "???" ? nil : s
+    }
+
+    /// PATH can be any folder on the volume. It is looked up by device, as the
+    /// engine does: for a folder on the startup disk the mount point would be
+    /// "/", the system volume, which has another UUID than the Data volume
+    /// the folder is really on.
     public static func info(for path: String) -> [String: Any]? {
-        let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
-        guard let volume = (try? url.resourceValues(forKeys: [.volumeURLKey]))?.volume else { return nil }
+        guard let device = deviceName((path as NSString).expandingTildeInPath) else { return nil }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/sbin/diskutil")
-        p.arguments = ["info", "-plist", volume.path]
+        p.arguments = ["info", "-plist", device]
         let out = Pipe()
         p.standardOutput = out
         p.standardError = FileHandle.nullDevice

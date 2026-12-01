@@ -1,15 +1,8 @@
 import Darwin
+import DiskdiaryCore
 import Foundation
 
 // Volumes and disks: what `diskutil info` says about the disk holding a path.
-
-/// The device name of the volume holding PATH (stat -f %Sd), or nil.
-func deviceName(_ path: String) -> String? {
-    var st = stat()
-    guard stat(path, &st) == 0, let n = devname(st.st_dev, S_IFBLK) else { return nil }
-    let s = String(cString: n)
-    return s.isEmpty || s == "??" || s == "???" ? nil : s
-}
 
 /// How long diskutil may take to answer, in seconds.
 var DISKUTIL_TIMEOUT: Double = Double(envNonEmpty("DISKDIARY_DISKUTIL_TIMEOUT") ?? "") ?? 15
@@ -25,7 +18,7 @@ nonisolated(unsafe) var DISKS_NOT_RESPONDING: Set<String> = []
 /// when it is unknown, also when diskutil does not answer in time: a disk
 /// that does not answer is treated as not available.
 func diskInfo(_ path: String) -> [String: Any]? {
-    guard let dev = deviceName(path) else { return nil }
+    guard let dev = Volume.deviceName(path) else { return nil }
     if let c = diskInfoCache[dev], -c.at.timeIntervalSinceNow < 30 { return c.info }
     let (st, data) = captureData([envNonEmpty("DISKDIARY_DISKUTIL") ?? "diskutil", "info", "-plist", dev],
                                  stdin: .null, stderr: .null, timeout: DISKUTIL_TIMEOUT)
@@ -45,7 +38,7 @@ func diskInfo(_ path: String) -> [String: Any]? {
 /// True when diskutil did not answer in time about the disk holding PATH
 /// (or the nearest folder above it that exists).
 func diskNotResponding(_ path: String) -> Bool {
-    guard !DISKS_NOT_RESPONDING.isEmpty, let dev = deviceName(existingParent(path)) else { return false }
+    guard !DISKS_NOT_RESPONDING.isEmpty, let dev = Volume.deviceName(existingParent(path)) else { return false }
     return DISKS_NOT_RESPONDING.contains(dev)
 }
 

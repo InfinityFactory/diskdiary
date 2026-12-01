@@ -3,6 +3,15 @@
 All notable changes are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.3.3 - 2026-12-01
+
+- Job settings → Advanced: **Use current** saved the wrong volume UUID for
+  a folder on the startup disk (the one of the macOS system volume, not of
+  the Data volume that holds your files), so the job could not back up:
+  "source volume UUID does not match source_uuid". If you have such a job,
+  press **Use current** again and save. Disks under `/Volumes` were not
+  affected.
+
 ## 1.3.2 - 2026-12-01
 
 - Settings → About: the button that copies the version for a bug report
