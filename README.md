@@ -6,6 +6,8 @@ Versioned backups on macOS, from any folder or disk to another, and of
 your iPhone and its photos. DiskDiary is a command-line tool, `diskdiary`,
 plus an optional menu-bar app.
 
+<img src="docs/images/menu-panel.png" width="360" alt="DiskDiary menu-bar panel with one backup in progress, showing files checked and data copied, another job with six snapshots, and a job whose backup disk is not connected">
+
 Every backup is a complete, ordinary folder named after its date. Open any
 of them in Finder and you see your disk exactly as it was at that moment.
 Files that did not change are hard links to the previous snapshot, so each
@@ -206,6 +208,10 @@ the config in a Settings window. Comments are kept, and every change is
 validated with `diskdiary check` before it is saved; the previous file is
 kept as `config.bak`. It also turns automatic backups on and off and
 launches at login.
+
+<img src="docs/images/snapshots.png" width="680" alt="Snapshots window listing dated snapshots of a job, with What Changed and Show in Finder buttons">
+
+<img src="docs/images/settings-jobs.png" width="760" alt="Job settings: source and destination, exclude patterns, and how many snapshots to keep">
 
 Build it (Command Line Tools are enough, no Xcode needed):
 
