@@ -3,7 +3,7 @@ import Foundation
 
 func usage() {
     outRaw("""
-    diskdiary \(ddVersion) - Time Machine-style versioned backups between disks
+    diskdiary \(ddVersion) - versioned backups of folders, disks and iPhones
 
     usage: diskdiary [--config FILE] [--quiet] COMMAND [ARGS]
 

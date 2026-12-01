@@ -2,9 +2,9 @@
 
 [![tests](https://github.com/InfinityFactory/diskdiary/actions/workflows/tests.yml/badge.svg)](https://github.com/InfinityFactory/diskdiary/actions/workflows/tests.yml)
 
-Time Machine-style versioned backups from one disk to another on macOS.
-DiskDiary is a command-line tool, `diskdiary`, plus an optional menu-bar
-app.
+Versioned backups on macOS, from any folder or disk to another, and of
+your iPhone and its photos. DiskDiary is a command-line tool, `diskdiary`,
+plus an optional menu-bar app.
 
 Every backup is a complete, ordinary folder named after its date. Open any
 of them in Finder and you see your disk exactly as it was at that moment.
@@ -21,14 +21,18 @@ new snapshot only takes the space of what actually changed.
 
 Why not just Time Machine? Time Machine has a single list of what to back
 up, shared by every destination. If it already backs up your Mac to one
-disk, it cannot back up a different disk to another one. DiskDiary runs
-independent jobs alongside it.
+disk, it cannot back up a different disk to another one, and it does not
+back up an iPhone. DiskDiary runs independent jobs alongside it, each from
+its own folder or disk to its own destination.
 
 ## Features
 
 - **Snapshots you can browse in Finder**: plain files and folders, no
   proprietary archive. Restoring means copying a file back.
 - **Space-efficient**: unchanged files are hard links (`rsync --link-dest`).
+- **You choose what goes in**: each job backs up one folder or a whole
+  disk. Exclude patterns leave out what you don't need, caches are skipped
+  by default, and `diskdiary changes` shows which folders take the space.
 - **Automatic**: a launchd agent starts the backup when the disks are
   connected, at most once per `min_interval`.
 - **Time Machine-like retention**: keep the last N snapshots plus the newest

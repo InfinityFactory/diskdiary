@@ -32,7 +32,7 @@ struct AboutTab: View {
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("DiskDiary").font(.title.weight(.semibold))
-                        Text("Time Machine-style versioned backups between disks, for your iPhone and its photos too.")
+                        Text("Versioned backups of your folders, disks and iPhone, as dated folders you can open in Finder.")
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }

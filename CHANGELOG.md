@@ -3,6 +3,14 @@
 All notable changes are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.3.1 - 2026-12-01
+
+- DiskDiary is described by what it does: versioned backups of folders,
+  disks and iPhones, as dated folders you can open in Finder. The About
+  tab, `diskdiary help`, the README and the Homebrew formula no longer
+  call it "Time Machine-style": it backs up any folder, not only whole
+  disks, and the iPhone too.
+
 ## 1.3.0 - 2026-12-01
 
 - A running backup shows what it is doing, also when it started

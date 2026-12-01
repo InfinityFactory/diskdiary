@@ -3,7 +3,7 @@
 # (InfinityFactory/homebrew-tap, file Formula/diskdiary.rb). See
 # docs/releasing.md.
 class Diskdiary < Formula
-  desc "Time Machine-style versioned backups from one disk to another"
+  desc "Versioned backups of folders, disks and iPhones as plain dated folders"
   homepage "https://github.com/InfinityFactory/diskdiary"
   url "https://github.com/InfinityFactory/diskdiary/releases/download/v1.3.0/diskdiary-1.3.0-source.tar.gz"
   sha256 "67333647c23acfed8c2267b32c1c76f96276f2fadd660bcd9ad61ffa126220c0"
