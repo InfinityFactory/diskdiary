@@ -3,6 +3,20 @@
 All notable changes are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.3.0 - 2026-12-01
+
+- A running backup shows what it is doing, also when it started
+  automatically: files checked of about how many, new data copied, speed
+  and the folder it is in. Before, an automatic backup showed only
+  "Started automatically" and a bar without an end, so a backup going
+  through hundreds of thousands of unchanged files (each becomes a hard
+  link, many minutes on a hard disk) looked stuck.
+- The same for **Back Up Now**, which also shows the progress of the look
+  ahead at what changed; the percentage counts files checked, so it moves
+  when there is little to copy. Deleting old snapshots is shown too.
+- `diskdiary status` and `status --json` (`progress`) report it, and
+  `run --progress` prints `diskdiary-progress:` lines.
+
 ## 1.2.3 - 2026-11-27
 
 - Menu: **Turn On** next to "Automatic backups off" turns them on.

@@ -78,6 +78,26 @@ enum SelfTest {
         check("no snapshot from the stopped run", job(m, name)?.snapshots == first.snapshots)
         check("stopped run is the last result", job(m, name)?.lastResult?.result == "stopped")
 
+        // A backup the app did not start, as launchd's: it still shows what it does.
+        let outside = m.cli.start(["--quiet", "run", name], onLines: { _ in }, onExit: { _ in })
+        var seen = false
+        for _ in 0..<60 where !seen {
+            try? await Task.sleep(for: .milliseconds(500))
+            await m.refresh()
+            let j = job(m, name)
+            seen = m.runs[name] == nil && j?.running == true && (j?.progress?.copied ?? 0) > 0 && (j?.progress?.done ?? 0) > 0
+        }
+        check("a backup started elsewhere shows progress", outside != nil && seen)
+        await render(MenuPanel(), "menu panel (automatic backup)")
+        m.stop(name)
+        var ended = false
+        for _ in 0..<40 where !ended {
+            try? await Task.sleep(for: .milliseconds(500))
+            await m.refresh()
+            ended = job(m, name)?.running == false
+        }
+        check("a backup started elsewhere can be stopped", ended && job(m, name)?.progress == nil)
+
         m.backUp(name)
         check("resumed backup finishes", await wait(240) { m.runs[name] == nil })
         await m.refresh()

@@ -55,6 +55,9 @@ public struct JobStatus: Codable, Sendable, Equatable, Identifiable {
     public var pid: Int?
     /// When the running backup took its lock (epoch), nil when none is running.
     public var lockSince: Int?
+    /// How far the running backup is; nil when none is running or its start
+    /// is not reported yet.
+    public var progress: BackupProgress?
     public var resumePending: Bool
     /// Spotlight indexing of the backup disk: "on", "off", "unknown", or nil when not connected.
     public var destSpotlight: String?

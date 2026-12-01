@@ -68,6 +68,7 @@ func pruneJob(_ job: String, dry: Bool) {
             info("\(job): would delete \(name)")
         } else {
             info("\(job): deleting \(name)")
+            if !PROGRESS_JOB.isEmpty { phase("Deleting old snapshots") }
             if deleteSnapshot(dest, name) { jobLog(job, "pruned \(name)") } else { warn("\(job): could not delete \(name)") }
         }
     }
@@ -148,6 +149,7 @@ func ensureFreeSpace(_ job: String) {
         guard snaps.count > keep else {
             warn("\(job): only \(free) GB free (min_free_gb = \(min)); keeping the last \(keep) snapshot(s)"); return
         }
+        phase("Deleting old snapshots to make room")
         info("\(job): \(free) GB free (< \(min) GB), deleting oldest snapshot \(snaps[0])")
         jobLog(job, "low space (\(free) GB), pruned \(snaps[0])")
         guard deleteSnapshot(dest, snaps[0]) else { warn("\(job): could not delete \(snaps[0])"); return }

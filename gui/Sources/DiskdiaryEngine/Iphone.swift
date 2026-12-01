@@ -9,9 +9,6 @@ import Foundation
 //           saved as a snapshot. It never writes into a snapshot: they share
 //           files through hard links.
 
-/// A progress phase for the app ("diskdiary-phase: TEXT" with --progress).
-func phase(_ text: String) { if PROGRESS { out("diskdiary-phase: \(text)") } }
-
 /// How long nothing in Finder's backup may change before it counts as finished.
 func iphoneSettle() -> String { envNonEmpty("DISKDIARY_IPHONE_SETTLE") ?? "300" }
 
@@ -149,7 +146,7 @@ func iphoneDirectBackup(_ job: String, _ mode: String) -> Bool {
     if let pid = spawn([ib2, "-u", dev] + net + ["backup", work], stdin: .null,
                        stdout: .file(outf, append: false), stderr: .toStdout, background: true) {
         RSYNC_PID = pid
-        if PROGRESS {
+        if PROGRESS || !PROGRESS_JOB.isEmpty {
             var last = -1
             var st: Int32 = 0
             polling: while true {

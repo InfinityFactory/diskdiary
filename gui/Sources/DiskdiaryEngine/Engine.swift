@@ -153,6 +153,7 @@ func notify(_ title: String, _ body: String) {
 
 /// Removes the locks this run holds.
 func releaseLocks() {
+    endProgress()
     for l in LOCKS { removeTree(l) }
     LOCKS = []
 }
@@ -173,6 +174,8 @@ func onSignal() -> Never {
         var i = 0
         while i < pids.count { pids += childPids(pids[i]); i += 1 }
         for p in pids { kill(p, SIGTERM) }
+        // Nobody reads rsync's output any more: it must not wait to write it.
+        if WATCH_FD >= 0 { close(WATCH_FD); WATCH_FD = -1 }
         var st: Int32 = 0
         while waitpid(RSYNC_PID, &st, 0) == -1 && errno == EINTR {}
         for _ in 0..<50 {

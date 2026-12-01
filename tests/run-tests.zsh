@@ -237,6 +237,9 @@ print more > "$SRC/docs/d.txt"
 out=$(dd_ run --progress main | tr '\r' '\n')
 check "run --progress prints percentages when not on a terminal" eval '[[ $out == *[0-9]%* ]]'
 check "run --progress prints the dry-run totals first" eval '[[ ${${(f)out}[(r)diskdiary-total: *]} == "diskdiary-total: "<->" "<-> ]]'
+check "run --progress reports every file handled, changed or not" eval 'p=${${(M)${(f)out}:#diskdiary-progress: *}[-1]#diskdiary-progress: } && (( $(jget "$p" done) >= 5 )) && [[ $(jget "$p" phase) == "Checking files" ]]'
+check "run --progress reports the dry run too" eval '[[ $out == *"diskdiary-progress: "*"Looking for what changed"*"diskdiary-total: "* ]]'
+check "the statistics are in the job log, the files are not" eval 'grep -q "^Number of files: " "$TMP/logs/main.log" && ! grep -q "@dd" "$TMP/logs/main.log"'
 n_before=$(nsnaps)
 head -c 8000000 /dev/urandom > "$SRC/photos/slow.bin"
 write_conf "rsync_options = --bwlimit=1000"
@@ -245,8 +248,12 @@ bgpid=$!
 for i in {1..50}; do [[ $(jget "$(dd_ status --json)" jobs.0.running) == true ]] && break; sleep 0.2; done
 st=$(dd_ status --json)
 check "status --json: running backup detected" eval '[[ $(jget "$st" jobs.0.state) == running && $(jget "$st" jobs.0.pid) == <-> ]]'
+for i in {1..50}; do st=$(dd_ status --json); [[ $(jget "$st" jobs.0.progress.copied 2>/dev/null) == [1-9]<-> ]] && break; sleep 0.2; done
+check "status --json: progress of a backup nobody watches" eval '[[ $(jget "$st" jobs.0.progress.copied) == [1-9]<-> && $(jget "$st" jobs.0.progress.done) == [1-9]* && $(jget "$st" jobs.0.progress.total) == <1-> ]]'
+check "status: the progress in words" eval '[[ $(dd_ status) == *" checked"*" copied"* ]]'
 check "stop stops it" eval 'dd_ stop main >/dev/null; wait $bgpid; (( $? != 0 ))'
 check "no rsync left behind" eval '! pgrep -f -- "--bwlimit=1000" >/dev/null'
+check "no progress left behind" eval '[[ ! -e $TMP/logs/.progress-main && $(jget "$(dd_ status --json)" jobs.0.running) == false ]]'
 check "stopped backup made no snapshot" test "$(nsnaps)" = "$n_before"
 check "lock released and partial copy kept" eval 'test ! -e "$DEST/.diskdiary.lock" && test -d "$DEST/.inprogress"'
 check "status --json: resume pending" test "$(jget "$(dd_ status --json)" jobs.0.resume_pending)" = true
@@ -374,7 +381,9 @@ cat > "$TMP/agents/local.diskdiary.auto.plist" <<PLIST
 <key>ProgramArguments</key><array><string>/Applications/Gone.app/Contents/MacOS/DiskDiary</string><string>--cli</string><string>--config</string><string>$CONF</string><string>auto</string></array>
 </dict></plist>
 PLIST
-dt=$(dd_ doctor); drc=$?
+# A launchctl that knows no agent: the user's own may be loaded under this label.
+mkdir -p "$TMP/noagents"; print -l '#!/bin/zsh' 'exit 1' > "$TMP/noagents/launchctl"; chmod 755 "$TMP/noagents/launchctl"
+dt=$(PATH=$TMP/noagents:$PATH "$DD" --config "$CONF" doctor); drc=$?
 check "doctor reports an agent whose program is gone" eval '(( drc == 1 )) && [[ $dt == *"error: The auto agent starts a program that is gone"*"fix: diskdiary install auto"* ]]'
 check "doctor reports an agent that is not loaded" eval '[[ $dt == *"The auto agent is installed but not loaded"* ]]'
 sed -i "" "s|<string>/Applications/Gone.app/Contents/MacOS/DiskDiary</string><string>--cli</string>|<string>$DD</string>|; s|<string>$CONF</string>|<string>/elsewhere/config</string>|" "$TMP/agents/local.diskdiary.auto.plist"

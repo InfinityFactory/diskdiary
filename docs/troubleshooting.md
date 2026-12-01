@@ -168,6 +168,15 @@ DISKDIARY_NOTIFY_DEBUG=1 /Applications/DiskDiary.app/Contents/MacOS/DiskDiary --
   history` shows the new data of each backup. In direct mode the working
   copy (`.iphone-work` in the job's folder) takes one backup's size.
 
+## A backup seems stuck
+
+`diskdiary status` and the menu say how many files were checked, what was
+copied and which folder the backup is in. Every unchanged file becomes a
+hard link in the new snapshot and every folder is created again: on a hard
+disk, hundreds of thousands of them take many minutes while almost nothing
+is copied. Excluding folders that can be downloaded again makes every
+backup faster.
+
 ## "A backup is already running"
 
 `diskdiary status` says since when and which process holds the lock

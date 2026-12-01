@@ -124,6 +124,19 @@ func statsFromLog(_ f: String) -> String {
     return String(decoding: captureData(["awk", prog, f], stderr: .null).out, as: UTF8.self).chompingNewlines
 }
 
+/// The number of files, their size, and the size of those to copy, from a
+/// dry run's --stats (without --human-readable).
+func rsyncTotals(_ f: String) -> (files: Int?, total: Int, toCopy: Int)? {
+    func value(_ label: String, _ text: String) -> Int? {
+        guard let line = text.components(separatedBy: "\n").first(where: { $0.hasPrefix(label) }) else { return nil }
+        // "Number of files: 1,234 (reg: 1,000, dir: 234)"
+        let v = line.dropFirst(label.count).split(separator: " ").first ?? ""
+        return Int(v.filter { $0.isASCII && $0.isNumber })
+    }
+    guard let text = readText(f), let t = value("Total file size:", text), let c = value("Total transferred file size:", text) else { return nil }
+    return (value("Number of files:", text), t, c)
+}
+
 /// Remembers the counts of a new snapshot, with the free space on the disk
 /// (in KB) for the forecast, and "clone" for a snapshot made as an APFS
 /// clone (du can't measure its new data); lines of deleted snapshots go.
@@ -202,6 +215,7 @@ func runJob(_ job: String, _ mode: String) -> Int32 {
     orDie { try findRsync() }
     guard acquireLock(dest) else { info("\(job): a backup is already running"); return 0 }
 
+    startProgress(job)
     ensureFreeSpace(job)
     let t0 = now()
     if workPending {
@@ -313,6 +327,13 @@ func runJob(_ job: String, _ mode: String) -> Int32 {
             stl = tempFile("diskdiary-run") ?? ""
             statargs = ["--log-file=\(stl)", "--log-file-format="]
         }
+        // Watched runs: rsync would also log every unchanged entry, so it only
+        // writes its messages and statistics there, and this program adds the
+        // entries that changed.
+        let watchargs = ["--log-file=\(stl)", "--log-file-format="]
+        // About as many entries as the last snapshot, for the progress.
+        let lastTotal = latest.isEmpty ? nil : snapshotCounts(dest, latest).flatMap { Int($0[0]) }
+        let checking = latest.isEmpty ? "Copying the first backup" : "Checking files"
         // -v: what rsync copies, on stdout as it goes.
         if VERBOSE { statargs.append("--itemize-changes") }
 
@@ -339,21 +360,24 @@ func runJob(_ job: String, _ mode: String) -> Int32 {
                 // for the GUI. Its errors go nowhere: the real run below reports
                 // the same ones.
                 let stf = tempFile("diskdiary-stats") ?? "/dev/null"
-                _ = runRsync(args + ["-n", "--no-human-readable", "--no-inc-recursive"] + paths, stdout: .file(stf, append: false), stderr: .null)
-                runCommand(["awk", "-F: ", #"""
-                    /^Total file size:/ { gsub(/[^0-9]/, "", $2); s = $2 }
-                        /^Total transferred file size:/ { gsub(/[^0-9]/, "", $2); x = $2 }
-                        END { if (s != "" && x != "") print "diskdiary-total: " s " " x }
-                    """#, stf])
+                _ = runRsyncWatched(args + ["-n", "--no-human-readable", "--no-inc-recursive"] + paths,
+                                    RsyncWatch(phase: "Looking for what changed", total: lastTotal, file: stf), progress2: false, stderr: .null)
+                let tot = rsyncTotals(stf)
                 removeFile(stf)
+                if let t = tot { out("diskdiary-total: \(t.total) \(t.toCopy)") }
                 // Machine-readable progress on stdout (used by the GUI); errors to the log.
-                rc = runRsync(args + statargs + ["--info=progress2", "--no-inc-recursive"] + paths, stdout: .inherit, stderr: .file(rerr, append: false))
+                rc = runRsyncWatched(args + watchargs + ["--no-inc-recursive"] + paths,
+                                     RsyncWatch(phase: checking, total: tot?.files ?? lastTotal, toCopy: tot?.toCopy, file: logf, toStdout: true, log: rlog ? stl : ""),
+                                     stderr: .file(rerr, append: false))
             } else if terminal {
                 rc = runRsync(args + statargs + ["--info=progress2"] + paths, stdout: .inherit, stderr: .file(rerr, append: false))
             } else if VERBOSE && mode == "manual" {
                 rc = runRsync(args + statargs + paths, stdout: .inherit, stderr: .file(rerr, append: false))
             } else {
-                rc = runRsync(args + statargs + paths, stdout: .file(logf, append: true), stderr: .file(rerr, append: false))
+                // Automatic backups too: what they are doing shows in the app.
+                rc = runRsyncWatched(args + watchargs + paths,
+                                     RsyncWatch(phase: checking, total: lastTotal, file: logf, log: rlog ? stl : ""),
+                                     stderr: .file(rerr, append: false))
             }
             if isNonEmpty(rerr), let e = readData(rerr) {
                 appendData(logf, e)
@@ -506,8 +530,6 @@ func runJob(_ job: String, _ mode: String) -> Int32 {
     return 0
 }
 
-/// Runs rsync as the script ran it in the background (`&` then `wait`):
-/// it ignores SIGINT and SIGQUIT, and a signal to this process stops it.
 /// How many entries rsync's file list of DIR/ holds: everything under it,
 /// plus DIR itself. 0 when it can't be read.
 func countEntries(_ dir: String) -> Int {
@@ -517,6 +539,8 @@ func countEntries(_ dir: String) -> Int {
     return n
 }
 
+/// Runs rsync as the script ran it in the background (`&` then `wait`):
+/// it ignores SIGINT and SIGQUIT, and a signal to this process stops it.
 func runRsync(_ args: [String], stdout: Output, stderr: Output) -> Int32 {
     guard let pid = spawn([RSYNC] + args, stdout: stdout, stderr: stderr, background: true) else { return 127 }
     RSYNC_PID = pid

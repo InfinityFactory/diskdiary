@@ -273,6 +273,16 @@ struct JobRow: View {
         return humanAge(seconds: now - epoch)
     }
 
+    /// The second line of a backup's progress: what it copied, how fast, where.
+    @ViewBuilder private func progressDetail(_ p: BackupProgress?) -> some View {
+        if let d = p?.detail {
+            Text(d)
+                .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                .lineLimit(1).truncationMode(.middle)
+                .help(d)
+        }
+    }
+
     @ViewBuilder private var details: some View {
         if let run {
             if let pct = run.percent {
@@ -281,8 +291,12 @@ struct JobRow: View {
                 ProgressView().progressViewStyle(.linear)
             }
             HStack {
-                Text(run.detail)
-                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(run.detail)
+                        .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                        .fixedSize(horizontal: false, vertical: true)
+                    progressDetail(run.live)
+                }
                 Spacer()
                 if !run.verifying && !run.restoring { rsyncOutputButton }
                 Button { model.stop(job.name) } label: { Label("Stop", systemImage: "stop.fill") }
@@ -292,7 +306,18 @@ struct JobRow: View {
         } else if endedSinceStatus {
             caption("The backup has finished. Its result shows as soon as the disk answers.")
         } else if job.running || job.verifying == true {
-            ProgressView().progressViewStyle(.linear)
+            let live = job.running ? job.progress : nil
+            if let pct = live?.percent {
+                ProgressView(value: Double(pct), total: 100).progressViewStyle(.linear)
+            } else {
+                ProgressView().progressViewStyle(.linear)
+            }
+            if let live {
+                Text(live.headline)
+                    .font(.caption).monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+                progressDetail(live)
+            }
             HStack {
                 Text(job.running ? "Started automatically\(job.lockSince.map { " " + humanAge(seconds: now - $0) } ?? "")" : "Checking the backup")
                     .font(.caption).foregroundStyle(.secondary)

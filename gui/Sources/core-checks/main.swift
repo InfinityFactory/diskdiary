@@ -247,6 +247,25 @@ check("lock_since decodes", lockedJob?.lockSince == 1000 && risky?.lockSince == 
 let unlockRep = try? JSON.decode(DoctorReport.self, from: Data(#"{"version":"0.3.0","config":"/c","problems":[{"level":"info","job":"a","title":"A stale lock is left","detail":"d","fix":"diskdiary unlock a","action":"unlock"}]}"#.utf8))
 check("a stale lock has a Remove Lock button", unlockRep?.problems.first?.actionLabel == "Remove Lock")
 
+print("backup progress")
+let linked = RsyncItem.parse("@dd hf                   2 Photos/2026/May/a b.txt")
+check("an unchanged file counts, and is not logged", linked == RsyncItem(flags: "hf         ", name: "Photos/2026/May/a b.txt")
+      && linked?.changed == false && linked?.folder == "Photos/2026")
+check("a folder, a file in place and a new link are not changes", ["@dd cd                   224 d/", "@dd .f          2 d/f1", "@dd hL          1 l -> x"].allSatisfy { RsyncItem.parse($0)?.changed == false })
+check("copied, changed and deleted entries are changes", ["@dd >f+++++++++ 3 new.bin", "@dd >f.s....... 3 d/f3", "@dd cd+++++++++ 64 n/", "@dd .d..t...... 64 d/", "@dd *deleting   0 old"].allSatisfy { RsyncItem.parse($0)?.changed == true })
+check("other lines are not entries", RsyncItem.parse("Number of files: 9") == nil && RsyncItem.parse("@dd") == nil && RsyncItem.parse("@dd nonsense here it is") == nil)
+check("the top folder has no name", RsyncItem.parse("@dd .d          160 ./")?.folder == "")
+let bp = BackupProgress(pid: 1, phase: "Checking files", done: 500, total: 1000, folder: "a/b")
+check("progress counts files that did not change", bp.percent == 50 && bp.headline == "Checking files: \(500.formatted()) of about \(1000.formatted()) checked (50%)"
+      && bp.detail == "nothing new to copy yet · in a/b")
+var bpCopy = bp; bpCopy.copied = 2_000_000; bpCopy.toCopy = 4_000_000; bpCopy.rate = 1_000_000
+check("progress while copying", bpCopy.headline.hasPrefix("Copying new files: ") && bpCopy.detail?.contains("/s") == true && bpCopy.detail?.contains(" of ") == true)
+var bpOver = bp; bpOver.done = 1200
+check("more files than last time: no wrong total, never 100%", bpOver.percent == 99 && !bpOver.headline.contains("of about"))
+check("a step's own percentage is used", BackupProgress(pid: 1, phase: "Backing up the iPhone 42%").percent == 42 && BackupProgress(pid: 1, phase: "Deleting old snapshots").percent == nil)
+check("progress survives its line", BackupProgress.parse(BackupProgress.prefix + bpCopy.json) == bpCopy && BackupProgress.parse("diskdiary-progress: {") == nil)
+check("a status without progress decodes", lockedJob?.progress == nil)
+
 print("iPhone")
 let iphoneJob = try? JSON.decode(JobStatus.self, from: Data(#"{"name":"ip","source":"/m/Backup/U1","dest":"/d","state":"waiting","reason_code":"iphone_waiting","reason":"waiting for the next Finder backup","dest_available":true,"initialised":true,"snapshots":2,"latest":null,"latest_epoch":null,"free_gb":1,"running":false,"pid":null,"resume_pending":false,"dest_spotlight":null,"last_result":null,"auto":true,"min_interval":60,"kind":"iphone","iphone":{"mode":"finder","device":"U1","device_name":"Anna's iPhone","delete_source":true,"encrypted":false,"tools":true}}"#.utf8))
 check("an iPhone job decodes", iphoneJob?.isIPhone == true && iphoneJob?.iphone?.deviceName == "Anna's iPhone" && iphoneJob?.iphone?.deleteSource == true)

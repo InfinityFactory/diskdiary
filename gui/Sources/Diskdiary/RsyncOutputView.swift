@@ -72,7 +72,7 @@ struct RsyncOutputView: View {
 
     private var stateLine: String {
         if let run, run.verifying != true { return run.stopping ? "Stopping…" : "Backing up · \(run.detail)" }
-        if status?.running == true { return "Backing up (started automatically)" }
+        if status?.running == true { return status?.progress.map { "\($0.headline) (started automatically)" } ?? "Backing up (started automatically)" }
         if let m = tail?.modified {
             return "Last backup, finished \(m.formatted(date: .abbreviated, time: .shortened))"
         }

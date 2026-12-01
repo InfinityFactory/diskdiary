@@ -45,6 +45,10 @@ func cmdStatus() {
         if let lsince = lockSince(dest) {
             if let lpid = lockPid(dest) {
                 info("  backing up since \(dateMinutes(lsince)) (PID \(lpid))")
+                if let p = readProgress(j, pid: lpid) {
+                    info("  \(p.headline)")
+                    if let d = p.detail { info("  \(d)") }
+                }
             } else {
                 info("  a stale lock is left from \(dateMinutes(lsince)); the next backup removes it (or: diskdiary unlock \(j))")
             }
@@ -132,6 +136,7 @@ func jsonJob(_ j: String) -> String {
     o += ",\"snapshots\":\(nsnaps),\"latest\":\(latest.isEmpty ? "null" : jsonStr(latest))"
     o += ",\"latest_epoch\":\(latest.isEmpty ? "null" : String(epoch)),\"free_gb\":\(fgb.isEmpty ? "null" : fgb),\"forecast_days\":\(fdays)"
     o += ",\"running\":\(jsonBool(!pid.isEmpty)),\"pid\":\(pid.isEmpty ? "null" : pid),\"lock_since\":\(lsince.isEmpty ? "null" : lsince),\"resume_pending\":\(jsonBool(resume))"
+    o += ",\"progress\":\(readProgress(j, pid: pid)?.json ?? "null")"
     var sp = "null"
     if available { sp = jsonStr(spotlightState(volInfo(existingParent(dest), "MountPoint") ?? "")) }
     o += ",\"dest_spotlight\":\(sp)"

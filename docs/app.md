@@ -82,7 +82,12 @@ Click the menu-bar icon to see every job:
 - a backup or import that ends shows as finished at once, even while the
   status of a slow disk is still on its way; if it takes long, the menu
   says "Waiting for a disk to answer" above the jobs;
-- **Back Up Now** / **Stop**, with progress while a backup runs. A stopped
+- **Back Up Now** / **Stop**, with progress while a backup runs, also one
+  that started automatically: files checked of about how many (as of the
+  last snapshot), new data copied, speed and the current folder. Files
+  that did not change are checked and linked to the last snapshot one by
+  one: with hundreds of thousands of them on a hard disk this takes many
+  minutes, with little or nothing to copy. A stopped
   backup is resumed next time: files already copied are not copied again
   (a direct iPhone backup stopped while making the snapshot is saved by the
   next run without the iPhone);

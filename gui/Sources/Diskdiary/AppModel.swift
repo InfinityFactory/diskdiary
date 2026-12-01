@@ -14,6 +14,8 @@ struct AppError: LocalizedError {
 struct RunState {
     var process: Process?
     var progress: RsyncProgress?
+    /// What the backup is doing, including files that only need checking.
+    var live: BackupProgress?
     /// From the CLI's dry run, before the first progress line.
     var totals: RsyncTotals?
     /// rsync's file list, before the first progress line (iPhone backups).
@@ -32,6 +34,7 @@ struct RunState {
 
     /// 0-100, nil while there is nothing to measure.
     var percent: Double? {
+        if let l = live { return l.percent.map(Double.init) }
         if let p = progress { return Double(p.percent) }
         if let s = scan { return s.percent.map(Double.init) }
         return phase?.percent.map(Double.init)
@@ -39,6 +42,7 @@ struct RunState {
 
     /// The line under the progress bar.
     var detail: String {
+        if let l = live { return l.headline }
         if let p = progress { return phase.map { "\($0.text) · \(p.summary)" } ?? p.summary }
         if let s = scan { return s.text }
         return phase?.text ?? "Preparing…"
@@ -280,7 +284,9 @@ final class AppModel {
     private func handle(lines: [String], job: String) {
         guard var run = runs[job] else { return }
         for line in lines {
-            if let t = RsyncTotals.parse(line) {
+            if let l = BackupProgress.parse(line) {
+                run.live = l
+            } else if let t = RsyncTotals.parse(line) {
                 run.totals = t
             } else if let sc = FileScan.parse(line) {
                 run.scan = sc
@@ -290,6 +296,7 @@ final class AppModel {
                 // A new step: what rsync reported belongs to the one before.
                 if ph.text != run.phase?.text, ph.percent == nil || run.phase?.percent == nil { run.progress = nil; run.scan = nil }
                 run.phase = ph
+                run.live = nil
             } else if var p = RsyncProgress.parse(line) {
                 p.totals = run.totals
                 run.progress = p.merged(with: run.progress)
