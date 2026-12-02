@@ -5,8 +5,8 @@
 class Diskdiary < Formula
   desc "Versioned backups of folders, disks and iPhones as plain dated folders"
   homepage "https://github.com/InfinityFactory/diskdiary"
-  url "https://github.com/InfinityFactory/diskdiary/releases/download/v1.3.4/diskdiary-1.3.4-source.tar.gz"
-  sha256 "0ceccd32a539381f9833bec8758e5983f893674999cd32200c3b2afc5ce5b8c8"
+  url "https://github.com/InfinityFactory/diskdiary/releases/download/v1.3.5/diskdiary-1.3.5-source.tar.gz"
+  sha256 "c76e0aacd3c5edcc4c67962c144fa517ec0ddabb5ba1405c2a17e11d5bf76bc3"
   license "GPL-3.0-only"
   head "https://github.com/InfinityFactory/diskdiary.git", branch: "main"
 
