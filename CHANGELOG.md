@@ -3,6 +3,13 @@
 All notable changes are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.3.7 - 2026-12-02
+
+- `install.sh` stopped with "chmod: --: No such file or directory" right
+  after copying the app: the app was installed, but the final signature
+  check was skipped and write permission for group and others was not
+  removed from it. Run the installer again to get both.
+
 ## 1.3.6 - 2026-12-02
 
 Security: fixes from a second review of the whole codebase.

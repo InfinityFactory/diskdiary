@@ -124,7 +124,7 @@ main() {
   ditto "$app" "$target"
   # umask covers what was built here; this also covers a --source folder
   # whose files were group-writable. Modes are not part of the signature.
-  chmod -R go-w -- "$target"
+  chmod -R -- go-w "$target"
   codesign --verify --strict --deep "$target" || fail "the installed app's signature is not valid: $target"
   version=$("$target/Contents/Resources/diskdiary" version)
   say "installed $target ($version)"
