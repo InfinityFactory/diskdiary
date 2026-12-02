@@ -48,22 +48,25 @@ EOF
     -config "$tmp/req.cnf" -keyout "$tmp/key.pem" -out "$tmp/cert.pem" 2>/dev/null
   /usr/bin/openssl pkcs12 -export -inkey "$tmp/key.pem" -in "$tmp/cert.pem" \
     -name "$NAME" -passout pass:diskdiary -out "$tmp/id.p12"
-  security import "$tmp/id.p12" -P diskdiary -T /usr/bin/codesign ${kc:+-k} $kc >/dev/null
+  # No -T: no program may use the key without asking. A program that could
+  # sign with it silently could pass itself off as DiskDiary and inherit
+  # its Full Disk Access.
+  security import "$tmp/id.p12" -P diskdiary ${kc:+-k} $kc >/dev/null
   hash=$(cert_hash)
   [[ -n $hash ]] || { print -u2 "sign-local: the certificate was not imported"; exit 1; }
 fi
 
-# The first signature may ask for your login password to let codesign use
-# the key: choose "Always Allow".
+# Signing asks for your login password to let codesign use the key: choose
+# "Allow", not "Always Allow", so no other program can use it unasked.
 if (( ${#kc} )); then
   # codesign only finds identities in the keychain search list.
   saved=( ${(f)"$(security list-keychains -d user | tr -d ' "')"} )
   security list-keychains -d user -s $saved $kc
-  codesign --force --sign "$hash" --timestamp=none "$APP" || rc=$?
+  codesign --force --sign "$hash" --options runtime --timestamp=none "$APP" || rc=$?
   security list-keychains -d user -s $saved
   (( ${rc:-0} == 0 )) || exit $rc
 else
-  codesign --force --sign "$hash" --timestamp=none "$APP"
+  codesign --force --sign "$hash" --options runtime --timestamp=none "$APP"
 fi
 codesign --verify "$APP"
 print "signed $APP with \"$NAME\""

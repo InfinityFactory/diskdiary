@@ -93,7 +93,6 @@ final class AppModel {
     }
 
     var bundledCLIPath: String? {
-        if let env = ProcessInfo.processInfo.environment["DISKDIARY_CLI"], !env.isEmpty { return env }
         return Bundle.main.url(forResource: "diskdiary", withExtension: nil)?.path
     }
 
@@ -530,10 +529,7 @@ final class AppModel {
                 // A sample or snapshot check: short enough to run without progress.
                 _ = await cli.run(p.fix.split(separator: " ").dropFirst().map(String.init))
             }
-        case "full_disk_access":
-            if let u = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles") {
-                NSWorkspace.shared.open(u)
-            }
+        case "full_disk_access": FullDiskAccessNote.openSettings()
         case "open_config": NSWorkspace.shared.open(URL(fileURLWithPath: configPath))
         default: SettingsWindow.show()
         }

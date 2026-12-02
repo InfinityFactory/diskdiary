@@ -11,8 +11,10 @@ warnings. It is signed with a personal certificate, "DiskDiary local
 signing", created in your login keychain on the first install. It never
 leaves your Mac and is not tied to any Apple account. Because every
 update is signed with the same certificate, permissions such as Full Disk
-Access keep working after updates. The first time, macOS may ask for your
-login password to let `codesign` use the key: choose **Always Allow**.
+Access keep working after updates. Each install asks for your
+login password to let `codesign` use the key: choose **Allow**, not
+**Always Allow**, so no other program can sign with it without asking (one
+that could would look like DiskDiary to macOS and get its permissions).
 
 You need Apple's Command Line Tools (`xcode-select --install`; the
 installer offers it). Pick one way:

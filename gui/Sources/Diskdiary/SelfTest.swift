@@ -23,16 +23,19 @@ enum SelfTest {
     /// stand-in, never the real one.
     static func isSandboxed(configPath: String) -> Bool {
         let env = ProcessInfo.processInfo.environment
-        func real(_ p: String) -> String { URL(fileURLWithPath: p).standardizedFileURL.resolvingSymlinksInPath().path }
-        let roots = [NSTemporaryDirectory(), env["TMPDIR"] ?? "", "/tmp"].filter { !$0.isEmpty }.map { real($0) + "/" }
-        func inTemp(_ p: String?) -> Bool {
-            guard let p, p.hasPrefix("/") else { return false }
-            let r = real(p)
-            return roots.contains { r.hasPrefix($0) && r.count > $0.count }
-        }
         guard inTemp(configPath), inTemp(env["DISKDIARY_AGENTS_DIR"]), let shim = env["DISKDIARY_SELFTEST_PATH"],
               inTemp(shim), FileManager.default.isExecutableFile(atPath: shim + "/launchctl") else { return false }
         return true
+    }
+
+    /// True when P, links resolved, is inside the temporary folder.
+    static func inTemp(_ p: String?) -> Bool {
+        guard let p, p.hasPrefix("/") else { return false }
+        func real(_ p: String) -> String { URL(fileURLWithPath: p).standardizedFileURL.resolvingSymlinksInPath().path }
+        let env = ProcessInfo.processInfo.environment
+        let roots = [NSTemporaryDirectory(), env["TMPDIR"] ?? "", "/tmp"].filter { !$0.isEmpty }.map { real($0) + "/" }
+        let r = real(p)
+        return roots.contains { r.hasPrefix($0) && r.count > $0.count }
     }
 
     /// Quits the app when the self-test was asked for outside its sandbox,

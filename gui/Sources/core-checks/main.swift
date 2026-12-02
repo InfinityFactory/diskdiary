@@ -325,6 +325,17 @@ check("device file names are one safe name", PhotoItem.safeName("IMG_0001.HEIC")
 var nl = IniDocument(text: "[job a]\nsource = /s\n")
 nl.set(.init(.job, "a"), "source", ["/x\n[global]\nrsync = /evil"])
 check("a newline in a value stays in its line", nl.values(.init(.job, "a"), "source") == ["/x[global]rsync = /evil"] && !nl.hasSection(.init(.global, "")))
+print("full disk access")
+let fh = "/Users/tester"
+func fda(_ s: String) -> String? { FullDiskAccess.reason(source: s, home: fh) }
+check("a folder of documents doesn't need Full Disk Access", fda(fh + "/Documents") == nil && fda(fh + "/Projects/") == nil
+      && fda("/Volumes/Work") == nil && fda(fh + "/Library/Fonts") == nil && fda("") == nil)
+check("the whole disk needs it", fda("/")?.hasPrefix("The startup disk includes Mail, Messages, Safari, the Photos library and more") == true
+      && fda("/System/Volumes/Data") != nil && fda("/Users") != nil)
+check("the home folder needs it", fda(fh)?.hasPrefix("Your home folder includes") == true && fda(fh + "/") != nil && fda(fh + "/Library") != nil)
+check("Pictures needs it for the Photos library", fda(fh + "/Pictures") == "This folder includes the Photos library, which macOS shows only to apps with Full Disk Access.")
+check("a folder inside Mail needs it", fda(fh + "/Library/Mail/V10") == "This folder is part of Mail, which macOS shows only to apps with Full Disk Access.")
+check("an iPhone job needs it", FullDiskAccess.reason(source: "", iphone: true, home: fh) != nil)
 engineChecks { check($0, $1) }
 
 print(failures == 0 ? "core checks passed" : "core checks: \(failures) failed")

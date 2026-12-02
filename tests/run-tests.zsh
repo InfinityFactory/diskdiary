@@ -408,6 +408,13 @@ dj=$(dd_ doctor --json); drc=$?
 check "doctor --json is valid JSON" eval 'print -r -- "$dj" | plutil -convert json -o /dev/null -'
 check "a working setup has no errors" eval '(( drc == 0 )) && [[ $dj != *"\"level\":\"error\""* && $dj != *"\"job\":\"main\""* ]]'
 check "doctor without problems says so (or only warns)" eval '[[ $(dd_ doctor) == ("no problems found"|*"warning: "*) ]]'
+# Full Disk Access: asked only for a job whose source holds folders macOS protects.
+if head -c1 ~/Library/"Application Support"/com.apple.TCC/TCC.db >/dev/null 2>&1; then
+  check "a home-folder job needs nothing more with Full Disk Access" eval '[[ $(HOME=$SRC dd_ doctor --json) != *"Needs Full Disk Access"* ]]'
+else
+  check "a home-folder job asks for Full Disk Access" eval '[[ $(HOME=$SRC dd_ doctor --json) == *"\"job\":\"main\",\"title\":\"Needs Full Disk Access\""*"Your home folder includes Mail"*"\"action\":\"full_disk_access\""* ]]'
+fi
+check "a folder outside the protected ones doesn't ask for it" eval '[[ $dj != *"Full Disk Access"* ]]'
 write_conf "rsync_options = --no-such-option --append"
 dd_ --quiet run main 2>/dev/null
 dj=$(dd_ doctor --json)

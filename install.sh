@@ -119,8 +119,9 @@ main() {
   print "Next:"
   (( rsync_ok )) || print "  - install rsync 3 first:  brew install rsync   (https://brew.sh)"
   print "  - open DiskDiary from $dest; it appears in the menu bar"
-  print "  - give Full Disk Access to DiskDiary (System Settings > Privacy &"
-  print "    Security): it covers manual and automatic backups"
+  print "  - Full Disk Access is needed only for a job that backs up the whole"
+  print "    disk, your home folder or Finder's iPhone backups: DiskDiary says"
+  print "    so when you set up such a job (Settings > General > Permissions)"
   print "  - the command line tool is inside the app:"
   print "      $target/Contents/Resources/diskdiary"
 }

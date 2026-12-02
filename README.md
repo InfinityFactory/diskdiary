@@ -368,8 +368,17 @@ keepalive, `install auto` / `uninstall auto` only automatic backups.
 
 ## Permissions
 
-macOS may block background processes from reading other volumes. If
-backups fail with `Operation not permitted` in the log
+DiskDiary needs **Full Disk Access** only for a job whose source holds
+folders macOS protects: the whole startup disk, your home folder,
+`~/Library`, `~/Pictures` (the Photos library), and snapshots of
+Finder's iPhone backups. Without it macOS hides Mail, Messages, Safari,
+the Photos library and other apps' data, so they are left out of the
+backup. A job that backs up a folder such as `~/Documents` or a project
+folder, or another disk, works without it. The job editor and
+**Settings → General → Permissions** say which jobs need it and why, and
+`diskdiary doctor` warns only about those jobs.
+
+If backups fail with `Operation not permitted` in the log
 (`~/Library/Logs/diskdiary/`), grant **Full Disk Access** in
 System Settings → Privacy & Security to:
 

@@ -103,11 +103,7 @@ struct IPhoneJobSheet: View {
             if mode == "finder" && !r.access {
                 Text("DiskDiary can't read Finder's backups. Give DiskDiary Full Disk Access, then look again.")
                     .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-                Button("Open Full Disk Access settings") {
-                    if let u = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles") {
-                        NSWorkspace.shared.open(u)
-                    }
-                }
+                Button("Open Full Disk Access settings") { FullDiskAccessNote.openSettings() }
             } else if mode == "direct" && !r.tools {
                 Text("Install libimobiledevice first, in Terminal: brew install libimobiledevice. Then look again.")
                     .foregroundStyle(.orange).textSelection(.enabled)

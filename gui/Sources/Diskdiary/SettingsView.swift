@@ -335,6 +335,7 @@ struct JobEditor: View {
                     }
                 } else {
                     PathField(title: "Back up", path: $job.source, message: "Choose the disk or folder to back up")
+                    if let why = FullDiskAccess.reason(source: job.source) { FullDiskAccessNote(reason: why) }
                 }
                 PathField(title: "To", path: $job.dest,
                           message: "Choose an empty folder on the backup disk, or the disk itself",
@@ -710,13 +711,20 @@ struct GeneralTab: View {
             }
 
             Section {
-                Text("If automatic backups fail with \u{201C}Operation not permitted\u{201D} in the log, give Full Disk Access to DiskDiary: automatic backups run through the app.")
-                    .font(.callout).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Open Full Disk Access settings") {
-                    if let u = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles") {
-                        NSWorkspace.shared.open(u)
-                    }
+                let needing = (model.status?.jobs ?? []).filter { j in
+                    j.kind == "iphone" ? j.iphone?.mode != "direct"
+                                       : FullDiskAccess.reason(source: j.source) != nil
+                }.map(\.name)
+                if needing.isEmpty {
+                    Text("No job needs Full Disk Access. DiskDiary asks for it only for a job that backs up the whole disk, your home folder, or another folder macOS protects (Mail, Messages, the Photos library), and for snapshots of Finder's iPhone backups.")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text((needing.count == 1 ? "The job \(needing[0]) backs up" : "The jobs \(needing.joined(separator: ", ")) back up")
+                         + " folders macOS protects, so DiskDiary needs Full Disk Access for them. Automatic backups run through the app, so the permission is DiskDiary's.")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    FullDiskAccessNote(reason: nil)
                 }
             } header: {
                 Text("Permissions")
@@ -785,6 +793,40 @@ struct GeneralTab: View {
                 self.error = error.localizedDescription
             }
             working = false
+        }
+    }
+}
+
+/// A short note on why a job needs Full Disk Access, with the way to give
+/// it when DiskDiary doesn't have it yet. REASON nil: only the state.
+struct FullDiskAccessNote: View {
+    let reason: String?
+    @State private var granted = FullDiskAccess.granted
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if granted {
+                Label(reason.map { "Uses Full Disk Access: \($0)" } ?? "DiskDiary has Full Disk Access.", systemImage: "checkmark.shield")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                Label(reason.map { "Needs Full Disk Access: \($0) Without it, those folders are left out." }
+                      ?? "DiskDiary doesn't have Full Disk Access yet.", systemImage: "lock.shield")
+                    .font(.caption).foregroundStyle(.orange)
+                HStack {
+                    Button("Open Full Disk Access Settings") { Self.openSettings() }.controlSize(.small)
+                    Button("Check Again") { granted = FullDiskAccess.granted }.controlSize(.small)
+                }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            granted = FullDiskAccess.granted
+        }
+    }
+
+    static func openSettings() {
+        if let u = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles") {
+            NSWorkspace.shared.open(u)
         }
     }
 }

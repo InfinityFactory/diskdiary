@@ -3,6 +3,32 @@
 All notable changes are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.3.5 - 2026-12-02
+
+Full Disk Access only when a job needs it:
+
+- DiskDiary asks for Full Disk Access only for a job whose source holds
+  folders macOS protects: the whole startup disk, your home folder,
+  `~/Library`, `~/Pictures` (the Photos library), and snapshots of
+  Finder's iPhone backups. A job that backs up a folder such as
+  `~/Documents`, or another disk, works without it.
+- The job editor says why a job needs it, in one line, with a button to
+  open the setting; **Settings → General → Permissions** lists the jobs
+  that need it, or says that none does.
+- `doctor` no longer warns about Full Disk Access on every Mac without it:
+  only for the jobs that need it, with what would be left out.
+
+Security (the app holds Full Disk Access, so it gives it to nothing else):
+
+- The app is signed with the hardened runtime: no other code can be
+  loaded into it.
+- The signing key `install.sh` creates can no longer be used by `codesign`
+  without asking: a program that signed itself with it would look like
+  DiskDiary to macOS and get its permissions. When asked for your login
+  password at install, choose **Allow**, not **Always Allow**.
+- `DISKDIARY_CLI` no longer makes the app run another program, and the
+  stand-in iPhone of the tests reads only from the temporary folder.
+
 ## 1.3.4 - 2026-12-02
 
 Security: a backup disk can come from someone else, so nothing on it is

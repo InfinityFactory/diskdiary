@@ -21,7 +21,10 @@ Older days are in `JOB.log.YYYYMMDD-HHMMSS` next to them, kept for 14 days.
 
 ## "Operation not permitted"
 
-macOS privacy protection is blocking access to a disk or folder. Open
+macOS privacy protection is blocking access to a disk or folder. Only
+jobs that back up the whole disk, your home folder, `~/Library`,
+`~/Pictures` or Finder's iPhone backups need Full Disk Access; for a
+folder such as `~/Documents`, macOS asks once on its own instead. Open
 **System Settings → Privacy & Security → Full Disk Access** and add:
 
 - `DiskDiary.app`: for backups started from its menu and for automatic

@@ -82,7 +82,9 @@ enum PhotoImportRunner {
                                      env: [String: String], state: State) async -> Int32 {
         let device: PhotoDevice
         var icc: ICCPhotoDevice?
-        if let fake = FolderPhotoDevice.fromEnvironment(env) {
+        // The test stand-in for the iPhone reads a folder with the app's
+        // permissions: only a folder in the temporary folder, as the tests make.
+        if let fake = FolderPhotoDevice.fromEnvironment(env), SelfTest.inTemp(fake.root.path) {
             guard cfg.device.isEmpty || ICCPhotoDevice.normalized(cfg.device) == ICCPhotoDevice.normalized(fake.udid),
                   FileManager.default.fileExists(atPath: fake.root.path) else {
                 result("waiting", "photos_not_connected", notConnected(cfg)); return 0

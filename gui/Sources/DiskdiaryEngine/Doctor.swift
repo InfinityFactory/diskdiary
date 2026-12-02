@@ -1,4 +1,5 @@
 import Darwin
+import DiskdiaryCore
 import Foundation
 
 // doctor: problems in the setup, each with how to fix it.
@@ -181,11 +182,16 @@ func cmdDoctor(_ args: [String], configError: String) -> Int32 {
         finding("error", "", "rsync 3 is missing", e.message, "brew install rsync", "")
     } catch {}
     RSYNC = ""   // found in a subshell by the script: not kept
-    let tcc = HOME + "/Library/Application Support/com.apple.TCC/TCC.db"
-    if exists(tcc) && !canReadByte(tcc) {
-        finding("warning", "", "No Full Disk Access",
-                "macOS can hide protected folders (Mail, Messages, other apps' data) and some disks from backups. Automatic backups need it for DiskDiary; diskdiary run in Terminal needs it for Terminal.",
-                "System Settings > Privacy & Security > Full Disk Access", "full_disk_access")
+    // Full Disk Access only matters for jobs that back up folders macOS
+    // protects; iPhone jobs report a blocked Finder folder themselves.
+    if !FullDiskAccess.granted {
+        let who = ProcessInfo.processInfo.environment["DISKDIARY_APP"].map { _ in "DiskDiary" } ?? "the app you run diskdiary in (Terminal)"
+        for j in JOBS where !isPhotos(j) && !isIphone(j) {
+            guard let why = FullDiskAccess.reason(source: jcfg(j, "source"), home: HOME) else { continue }
+            finding("warning", j, "Needs Full Disk Access",
+                    "\(why) Without it they are left out of the backup, and each backup ends with warnings. Give Full Disk Access to \(who), or back up a folder that doesn't need it.",
+                    "System Settings > Privacy & Security > Full Disk Access", "full_disk_access")
+        }
     }
     doctorAgents()
     for j in JOBS { if isPhotos(j) { doctorPhotos(j) } else { doctorJob(j) } }
@@ -206,11 +212,3 @@ func cmdDoctor(_ args: [String], configError: String) -> Int32 {
     return FINDINGS.contains { $0.level == "error" } ? 1 : 0
 }
 
-/// head -c1 FILE succeeds.
-func canReadByte(_ p: String) -> Bool {
-    let fd = open(p, O_RDONLY)
-    guard fd >= 0 else { return false }
-    defer { close(fd) }
-    var b: UInt8 = 0
-    return read(fd, &b, 1) >= 0
-}

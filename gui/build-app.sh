@@ -87,7 +87,9 @@ sed -e "s/@VERSION@/$version/g" -e "s/@BUILD@/$build/g" "$GUI/Support/Info.plist
 plutil -lint -s "$APP/Contents/Info.plist"
 
 # Ad-hoc signature: enough to run locally and to register as a login item.
-codesign --force --sign - --timestamp=none "$APP"
+# Hardened runtime: no other code can be loaded into the app (it may hold
+# Full Disk Access).
+codesign --force --sign - --options runtime --timestamp=none "$APP"
 codesign --verify --strict "$APP"
 
 print "done: $APP (diskdiary $version, build $build)"
