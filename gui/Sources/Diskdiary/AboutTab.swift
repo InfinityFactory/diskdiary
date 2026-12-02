@@ -12,7 +12,7 @@ struct AboutTab: View {
     private var appVersion: String { info["CFBundleShortVersionString"] as? String ?? "?" }
     private var build: String { info["CFBundleVersion"] as? String ?? "?" }
     private var copyright: String { info["NSHumanReadableCopyright"] as? String ?? "" }
-    /// The command can be another copy than the built-in one (Settings → General).
+    /// The engine's version; shown when it differs from the app's (a damaged install).
     private var cliVersion: String? { model.status?.version }
 
     /// One line to paste into a bug report.

@@ -66,6 +66,10 @@ let SELF: String = {
     return resolvedPath(String(cString: buf))
 }()
 
+/// True when the engine runs inside DiskDiary.app (`DiskDiary --cli`), not
+/// as the separate diskdiary command: SELF is then the app's executable.
+let IN_APP = dirname(SELF).hasSuffix(".app/Contents/MacOS")
+
 // ---------------------------------------------------------------- output
 
 /// Writes TEXT to a descriptor at once, unbuffered, so it keeps its place
@@ -133,6 +137,7 @@ func logDir() -> String { CFG["global.log_dir"] ?? (HOME + "/Library/Logs/diskdi
 /// when it is the copy inside DiskDiary.app. nil without the app.
 func notifyApp() -> String? {
     var a = env("DISKDIARY_APP") ?? ""
+    if a.isEmpty && IN_APP { a = SELF }
     if a.isEmpty && SELF.hasSuffix("/Contents/Resources/diskdiary") { a = dirname(dirname(SELF)) + "/MacOS/DiskDiary" }
     return !a.isEmpty && isExecutableFile(a) ? a : nil
 }

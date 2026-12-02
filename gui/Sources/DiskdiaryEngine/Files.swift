@@ -124,9 +124,23 @@ func readText(_ p: String) -> String? {
 func fileValue(_ p: String) -> String { (readText(p) ?? "").chompingNewlines }
 
 /// Writes TEXT to a file (print -r -- TEXT > FILE writes TEXT and a newline).
+/// It goes to a new file of its own (O_EXCL, O_NOFOLLOW) that is then
+/// renamed to P: a link, or a hard link, that someone put at P on a backup
+/// disk is replaced, never written through.
 @discardableResult
 func writeText(_ p: String, _ text: String) -> Bool {
-    FileManager.default.createFile(atPath: p, contents: Data(text.utf8))
+    let tmp = "\(dirname(p))/.diskdiary-write-\(PID)-\(UInt32.random(in: 0...UInt32.max))"
+    let fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o644)
+    guard fd >= 0 else { return false }
+    let d = Array(text.utf8)
+    var off = 0
+    while off < d.count {
+        let n = d.withUnsafeBytes { write(fd, $0.baseAddress! + off, d.count - off) }
+        if n > 0 { off += n } else if n < 0 && errno == EINTR { continue } else { break }
+    }
+    close(fd)
+    guard off == d.count, rename(tmp, p) == 0 else { unlink(tmp); return false }
+    return true
 }
 
 /// Appends TEXT to a file, creating it.

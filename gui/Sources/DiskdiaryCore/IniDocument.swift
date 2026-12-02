@@ -253,7 +253,7 @@ public struct JobConfig: Equatable, Sendable, Identifiable {
     /// Problems the CLI would also reject, phrased for the editor.
     public func problems() -> [String] {
         var p: [String] = []
-        if !JobConfig.isValidName(name) { p.append("Name can only use letters, digits, dots, dashes and underscores.") }
+        if !JobConfig.isValidName(name) { p.append("Name can only use letters, digits, dots, dashes and underscores, and cannot start with a dot or a dash.") }
         if isIPhone {
             if device.isEmpty { p.append("Choose the iPhone to back up.") }
             else if !Self.isValidDevice(device) { p.append("The device ID can only use letters, digits and dashes.") }
@@ -293,8 +293,11 @@ public struct JobConfig: Equatable, Sendable, Identifiable {
         return r
     }
 
+    /// Letters, digits, '.', '_' and '-', not starting with '.' or '-' (the
+    /// engine refuses those: '..' or an option-like name as a file name).
     public static func isValidName(_ s: String) -> Bool {
-        !s.isEmpty && s.unicodeScalars.allSatisfy {
+        guard let f = s.first, f != ".", f != "-" else { return false }
+        return s.unicodeScalars.allSatisfy {
             CharacterSet.alphanumerics.contains($0) && $0.isASCII || "._-".unicodeScalars.contains($0)
         }
     }
@@ -345,7 +348,7 @@ public struct PhotosConfig: Equatable, Sendable, Identifiable {
 
     public func problems() -> [String] {
         var p: [String] = []
-        if !JobConfig.isValidName(name) { p.append("Name can only use letters, digits, dots, dashes and underscores.") }
+        if !JobConfig.isValidName(name) { p.append("Name can only use letters, digits, dots, dashes and underscores, and cannot start with a dot or a dash.") }
         if !device.isEmpty && !JobConfig.isValidDevice(device) { p.append("The device ID can only use letters, digits and dashes.") }
         if !JobConfig.isAbsolute(folder) { p.append("Choose the folder for the photos.") }
         if !minInterval.isEmpty && Int(minInterval) == nil { p.append("min_interval must be a whole number.") }
@@ -394,7 +397,7 @@ public struct KeepaliveConfig: Equatable, Sendable, Identifiable {
 
     public func problems() -> [String] {
         var p: [String] = []
-        if !JobConfig.isValidName(name) { p.append("Name can only use letters, digits, dots, dashes and underscores.") }
+        if !JobConfig.isValidName(name) { p.append("Name can only use letters, digits, dots, dashes and underscores, and cannot start with a dot or a dash.") }
         if !volume.hasPrefix("/") { p.append("Choose a volume.") }
         if !interval.isEmpty && Int(interval) == nil { p.append("interval must be a whole number.") }
         return p

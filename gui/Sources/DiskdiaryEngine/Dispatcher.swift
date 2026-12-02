@@ -1,5 +1,10 @@
 import Darwin
+import DiskdiaryCore
 import Foundation
+
+/// `diskdiary version`. A test build (DD_TESTHOOKS) says so: it must never
+/// be handed out (gui/make-release.sh checks this line).
+func versionLine() -> String { "diskdiary \(ddVersion)" + (TestHooks.enabled ? " (test build)" : "") }
 
 func usage() {
     outRaw("""
@@ -71,7 +76,7 @@ public enum Engine {
                 CONFIG = String(a.dropFirst("--config=".count)); args = args.dropFirst()
             case "-q", "--quiet": QUIET = true; args = args.dropFirst()
             case "-h", "--help", "help": usage(); finish(0)
-            case "-V", "--version": out("diskdiary \(ddVersion)"); finish(0)
+            case "-V", "--version": out(versionLine()); finish(0)
             case "--": args = args.dropFirst(); break opts
             case _ where a.hasPrefix("-"): die("unknown option \(a)")
             default: break opts
@@ -81,7 +86,7 @@ public enum Engine {
         let rest = Array(args.dropFirst())
         switch cmd {
         case "", "-h", "--help", "help": usage(); finish(0)
-        case "version", "--version": out("diskdiary \(ddVersion)"); finish(0)
+        case "version", "--version": out(versionLine()); finish(0)
         default: break
         }
         finish(run(cmd, rest))
@@ -156,7 +161,7 @@ public enum Engine {
         case "restore": cmdRestore(args)
         case "adopt": cmdAdopt(args)
         case "auto":
-            if envNonEmpty("DISKDIARY_LAUNCHD") != nil { runCommand(["sleep", envNonEmpty("DISKDIARY_AUTO_DELAY") ?? "20"]) }
+            if envNonEmpty("DISKDIARY_LAUNCHD") != nil { runCommand(["sleep", TestHooks.env("DISKDIARY_AUTO_DELAY") ?? "20"]) }
             QUIET = true
             return cmdRun("auto", [])
         case "install": cmdInstall(args)

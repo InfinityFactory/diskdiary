@@ -37,8 +37,8 @@ with:
   ```
 
   They create small temporary disk images and need `brew install rsync`.
-- For the menu-bar app, run `gui/build-app.sh` (core checks) and
-  `gui/selftest.zsh` (app self-test against disk images).
+- For the menu-bar app, run `DD_TESTHOOKS=1 gui/build-app.sh` (core checks,
+  test build) and `gui/selftest.zsh` (app self-test against disk images).
 - Update `README.md`, `docs/` and `config.example` when behaviour changes,
   and add a line to `CHANGELOG.md`.
 - Never point tests or the self-test at real backups.

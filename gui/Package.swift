@@ -14,8 +14,9 @@ let package = Package(
         // The `diskdiary` command (bundled as Contents/Resources/diskdiary). Not
         // named "diskdiary": it would clash with "Diskdiary" on a case-insensitive disk.
         .executableTarget(name: "diskdiary-cli", dependencies: ["DiskdiaryEngine"], swiftSettings: v5),
-        // The menu-bar app.
-        .executableTarget(name: "Diskdiary", dependencies: ["DiskdiaryCore"], swiftSettings: v5),
+        // The menu-bar app. It runs the engine itself for `DiskDiary --cli`
+        // (the launchd agents), so its Full Disk Access never goes to another file.
+        .executableTarget(name: "Diskdiary", dependencies: ["DiskdiaryCore", "DiskdiaryEngine"], swiftSettings: v5),
         // Self-checks for DiskdiaryCore and DiskdiaryEngine (no XCTest needed; run by build-app.sh).
         .executableTarget(name: "core-checks", dependencies: ["DiskdiaryCore", "DiskdiaryEngine"], swiftSettings: v5),
     ]

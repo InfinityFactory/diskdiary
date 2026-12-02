@@ -26,8 +26,17 @@ func isUDIDLike(_ s: String) -> Bool {
     return s.unicodeScalars.allSatisfy { udidChars.contains($0) }
 }
 
+/// A job or keepalive name: [A-Za-z0-9._-]+, not starting with '.' or '-'.
+/// It becomes part of file names and command arguments, so never '..' or
+/// something read as an option.
+private func isSectionName(_ name: Substring) -> Bool {
+    guard let f = name.first, f != ".", f != "-" else { return false }
+    return name.unicodeScalars.allSatisfy { nameChars.contains($0) }
+}
+
 /// A section header: kind and name (empty when none), or nil when it is not
 /// one of ^\[(global|job|keepalive|photos)([[:space:]]+([A-Za-z0-9._-]+))?\]$
+/// with a name that isSectionName accepts.
 private func parseHeader(_ line: String) -> (String, String)? {
     guard line.hasPrefix("["), line.hasSuffix("]"), line.count >= 2 else { return nil }
     let inner = String(line.dropFirst().dropLast())
@@ -36,7 +45,7 @@ private func parseHeader(_ line: String) -> (String, String)? {
         if rest.isEmpty { return (kind, "") }
         guard let f = rest.first, isSpace(f) else { continue }
         let name = rest.drop(while: isSpace)
-        if !name.isEmpty && name.unicodeScalars.allSatisfy({ nameChars.contains($0) }) { return (kind, String(name)) }
+        if isSectionName(name) { return (kind, String(name)) }
     }
     return nil
 }
@@ -185,7 +194,7 @@ func minInterval(_ job: String) -> String {
     jcfg(job, "min_interval", isIphone(job) && iphoneMode(job) == "direct" ? "1440" : "60")
 }
 
-func mobilesync() -> String { env("DISKDIARY_MOBILESYNC").flatMap { $0.isEmpty ? nil : $0 } ?? (HOME + "/Library/Application Support/MobileSync") }
+func mobilesync() -> String { TestHooks.env("DISKDIARY_MOBILESYNC") ?? (HOME + "/Library/Application Support/MobileSync") }
 
 /// What an iPhone job copies into its snapshots.
 func iphoneSource(_ job: String) -> String {

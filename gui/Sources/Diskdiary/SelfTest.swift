@@ -9,12 +9,14 @@ import SwiftUI
 /// With DISKDIARY_SELFTEST_KEEP=1 every screen is also left open in its own
 /// window and the app keeps running, so the screens can be looked at.
 /// Never point it at real backups.
+/// Only in a test build (DD_TESTHOOKS, see TestHooks): a shipped app has no self-test.
+#if DD_TESTHOOKS
 @MainActor
 enum SelfTest {
-    static var active: Bool { ProcessInfo.processInfo.environment["DISKDIARY_SELFTEST"] == "1" }
-    static var keep: Bool { ProcessInfo.processInfo.environment["DISKDIARY_SELFTEST_KEEP"] == "1" }
+    static var active: Bool { TestHooks.env("DISKDIARY_SELFTEST") == "1" }
+    static var keep: Bool { TestHooks.env("DISKDIARY_SELFTEST_KEEP") == "1" }
     /// A folder to save a PNG of every screen into, drawn off screen.
-    static var shotsDir: String? { ProcessInfo.processInfo.environment["DISKDIARY_SELFTEST_SHOTS"] }
+    static var shotsDir: String? { TestHooks.env("DISKDIARY_SELFTEST_SHOTS") }
 
     /// The self-test answers yes to every confirmation, backs up, edits the
     /// config and reinstalls the launchd agents: it may only run against the
@@ -22,20 +24,10 @@ enum SelfTest {
     /// agents folder are inside the temporary folder and launchctl is the
     /// stand-in, never the real one.
     static func isSandboxed(configPath: String) -> Bool {
-        let env = ProcessInfo.processInfo.environment
-        guard inTemp(configPath), inTemp(env["DISKDIARY_AGENTS_DIR"]), let shim = env["DISKDIARY_SELFTEST_PATH"],
+        let inTemp = TestHooks.inTemp
+        guard inTemp(configPath), inTemp(TestHooks.env("DISKDIARY_AGENTS_DIR")), let shim = TestHooks.env("DISKDIARY_SELFTEST_PATH"),
               inTemp(shim), FileManager.default.isExecutableFile(atPath: shim + "/launchctl") else { return false }
         return true
-    }
-
-    /// True when P, links resolved, is inside the temporary folder.
-    static func inTemp(_ p: String?) -> Bool {
-        guard let p, p.hasPrefix("/") else { return false }
-        func real(_ p: String) -> String { URL(fileURLWithPath: p).standardizedFileURL.resolvingSymlinksInPath().path }
-        let env = ProcessInfo.processInfo.environment
-        let roots = [NSTemporaryDirectory(), env["TMPDIR"] ?? "", "/tmp"].filter { !$0.isEmpty }.map { real($0) + "/" }
-        let r = real(p)
-        return roots.contains { r.hasPrefix($0) && r.count > $0.count }
     }
 
     /// Quits the app when the self-test was asked for outside its sandbox,
@@ -239,10 +231,10 @@ enum SelfTest {
         await m.refresh()
         check("resume ends the pause", m.status?.agents.paused == false)
 
-        if let udid = ProcessInfo.processInfo.environment["DISKDIARY_SELFTEST_IPHONE"], let dest = job(m, name)?.dest {
+        if let udid = TestHooks.env("DISKDIARY_SELFTEST_IPHONE"), let dest = job(m, name)?.dest {
             await iphoneSteps(m, udid: udid, dest: URL(fileURLWithPath: dest).deletingLastPathComponent().appendingPathComponent("iphone").path)
         }
-        if let device = ProcessInfo.processInfo.environment["DISKDIARY_PHOTOS_FAKE_DEVICE"], let dest = job(m, name)?.dest {
+        if let device = TestHooks.env("DISKDIARY_PHOTOS_FAKE_DEVICE"), let dest = job(m, name)?.dest {
             await photoSteps(m, device: device, folder: URL(fileURLWithPath: dest).deletingLastPathComponent().appendingPathComponent("iphone-photos").path)
         }
 
@@ -299,7 +291,7 @@ enum SelfTest {
         check("prepare for restore shows as running", m.runs[ip]?.restoring == true)
         check("prepare for restore finishes", await wait(120) { m.runs[ip] == nil && m.runs.isEmpty })
         check("prepare for restore works", m.lastErrors[ip] == nil)
-        let ms = ProcessInfo.processInfo.environment["DISKDIARY_MOBILESYNC"] ?? ""
+        let ms = TestHooks.env("DISKDIARY_MOBILESYNC") ?? ""
         let items = (try? FileManager.default.contentsOfDirectory(atPath: ms)) ?? []
         check("Finder's backup was moved aside, the snapshot put in its place",
               items.contains { $0.hasPrefix("\(udid) (moved aside ") }
@@ -398,3 +390,9 @@ enum SelfTest {
         w.close()
     }
 }
+#else
+/// A shipped build: never in the self-test.
+enum SelfTest {
+    static let active = false
+}
+#endif

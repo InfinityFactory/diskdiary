@@ -17,9 +17,12 @@ func acquireLock(_ dest: String, _ name: String = ".diskdiary.lock") -> Bool {
             if lockHolder(lock) != nil { return false }
         } else {
             // No pid yet: another run may have just created the lock. Only a
-            // lock left like this for more than a minute is stale.
+            // lock left like this for more than a minute is stale, and so is
+            // one dated in the future (beyond a few seconds of clock
+            // difference with a network disk), which would never age.
             guard let m = lmtime(lock) else { return false }
-            if now() - m < 60 { return false }
+            let age = now() - m
+            if age > -10 && age < 60 { return false }
         }
         // Move the stale lock aside before deleting it: if two runs clear it
         // at the same time, only one of them wins the rename.

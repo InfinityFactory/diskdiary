@@ -8,7 +8,7 @@ import Foundation
 /// `--cli`), shows its `diskdiary-phase:` lines and reads the
 /// `diskdiary-photos-result:` line it ends with. The config is
 /// DISKDIARY_CONFIG, else ~/.config/diskdiary/config.
-/// DISKDIARY_PHOTOS_FAKE_DEVICE replaces the iPhone with a folder (tests).
+/// DISKDIARY_PHOTOS_FAKE_DEVICE replaces the iPhone with a folder (test builds only).
 enum PhotoImportRunner {
     private final class State: @unchecked Sendable {
         var done = false
@@ -84,7 +84,12 @@ enum PhotoImportRunner {
         var icc: ICCPhotoDevice?
         // The test stand-in for the iPhone reads a folder with the app's
         // permissions: only a folder in the temporary folder, as the tests make.
-        if let fake = FolderPhotoDevice.fromEnvironment(env), SelfTest.inTemp(fake.root.path) {
+        #if DD_TESTHOOKS
+        let fake = FolderPhotoDevice.fromEnvironment(env).flatMap { TestHooks.inTemp($0.root.path) ? $0 : nil }
+        #else
+        let fake: FolderPhotoDevice? = nil
+        #endif
+        if let fake {
             guard cfg.device.isEmpty || ICCPhotoDevice.normalized(cfg.device) == ICCPhotoDevice.normalized(fake.udid),
                   FileManager.default.fileExists(atPath: fake.root.path) else {
                 result("waiting", "photos_not_connected", notConnected(cfg)); return 0

@@ -5,7 +5,7 @@ import Foundation
 // Volumes and disks: what `diskutil info` says about the disk holding a path.
 
 /// How long diskutil may take to answer, in seconds.
-var DISKUTIL_TIMEOUT: Double = Double(envNonEmpty("DISKDIARY_DISKUTIL_TIMEOUT") ?? "") ?? 15
+var DISKUTIL_TIMEOUT: Double = Double(TestHooks.env("DISKDIARY_DISKUTIL_TIMEOUT") ?? "") ?? 15
 
 /// diskutil's answers by device, kept for 30 s: a status or a backup asks
 /// about the same disk many times, and a disk that does not answer costs
@@ -20,7 +20,7 @@ nonisolated(unsafe) var DISKS_NOT_RESPONDING: Set<String> = []
 func diskInfo(_ path: String) -> [String: Any]? {
     guard let dev = Volume.deviceName(path) else { return nil }
     if let c = diskInfoCache[dev], -c.at.timeIntervalSinceNow < 30 { return c.info }
-    let (st, data) = captureData([envNonEmpty("DISKDIARY_DISKUTIL") ?? "diskutil", "info", "-plist", dev],
+    let (st, data) = captureData([TestHooks.env("DISKDIARY_DISKUTIL") ?? "diskutil", "info", "-plist", dev],
                                  stdin: .null, stderr: .null, timeout: DISKUTIL_TIMEOUT)
     if st == TIMED_OUT {
         DISKS_NOT_RESPONDING.insert(dev)

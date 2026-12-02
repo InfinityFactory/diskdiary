@@ -1,4 +1,5 @@
 import Darwin
+import DiskdiaryCore
 import Foundation
 
 // Direct iPhone backups: a snapshot made as an APFS clone of the working
@@ -97,11 +98,16 @@ private let cloneCallback: copyfile_callback_t = { what, stage, _, src, _, _ in
 /// Makes DST (which must not exist) an APFS clone of the folder SRC. LATEST,
 /// the last snapshot or "", is what the new data is measured against.
 func cloneTree(_ src: String, _ dst: String, latest: String) -> CloneOutcome {
+    // Both are on a disk someone else may write to: a link at either would
+    // make the clone copy, or the counts read, from outside the backup folder.
+    // (Entries inside SRC that are links are copied as links, not followed.)
+    guard isPlainDir(src) else { return .failed("\(src) is not a folder") }
+    guard latest.isEmpty || isPlainDir(latest) else { return .failed("\(latest) is not a folder") }
     cloneSrc = src; cloneLatest = latest
     cloneEntries = 0; cloneNewBytes = 0; cloneShown = -1; cloneStopped = false
     cloneTotal = PROGRESS ? countEntries(src) : 0
     // Tests only: a slower clone, to stop one halfway.
-    cloneDelay = UInt32(env("DISKDIARY_TEST_CLONE_DELAY_MS").flatMap { Int($0) }.map { $0 * 1000 } ?? 0)
+    cloneDelay = UInt32(TestHooks.env("DISKDIARY_TEST_CLONE_DELAY_MS").flatMap { Int($0) }.map { $0 * 1000 } ?? 0)
     phase("Cloning the backup")
     guard let st = copyfile_state_alloc() else { return .failed("out of memory") }
     defer { copyfile_state_free(st) }

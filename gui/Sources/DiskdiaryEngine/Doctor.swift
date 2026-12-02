@@ -13,7 +13,7 @@ func finding(_ level: String, _ job: String, _ title: String, _ detail: String, 
     FINDINGS.append(Finding(level: level, job: job, title: title, detail: detail, fix: fix, action: action))
 }
 
-func agentsDir() -> String { envNonEmpty("DISKDIARY_AGENTS_DIR") ?? (HOME + "/Library/LaunchAgents") }
+func agentsDir() -> String { TestHooks.env("DISKDIARY_AGENTS_DIR") ?? (HOME + "/Library/LaunchAgents") }
 
 /// The ProgramArguments of a launchd plist.
 func agentArguments(_ file: String) -> [String] {

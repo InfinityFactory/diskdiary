@@ -23,7 +23,14 @@ class Diskdiary < Formula
       rm_r ".build"
     end
     # The sources of the menu-bar app stay in share/diskdiary, so that
-    # `diskdiary-app` can build it on this Mac.
+    # `diskdiary-app` can build it on this Mac. Note what this trusts: the
+    # sha256 above vouches for the tarball only when brew downloads it.
+    # Later, `diskdiary-app` builds whatever is in share/diskdiary then, and
+    # signs it with your personal certificate; the Homebrew prefix belongs
+    # to your user, so any program running as you could have changed those
+    # sources first (as it could change other programs you run). Your
+    # keychain asks before codesign may use the key: only allow it when you
+    # started diskdiary-app yourself.
     pkgshare.install "gui", "install.sh"
     (bin/"diskdiary-app").write <<~SH
       #!/bin/zsh

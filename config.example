@@ -25,6 +25,7 @@ notify = yes
 
 
 # One [job NAME] section per backup. NAME: letters, digits, . _ -
+# (not starting with a dot or a dash)
 [job data]
 # Folder or volume to back up.
 source = /Volumes/DataDisk

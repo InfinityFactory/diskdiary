@@ -11,7 +11,7 @@ func cmdStatus() {
         info("")
         if isIphone(j) {
             let iname = iphoneName(j)
-            info("job \(j): iPhone \(iname.isEmpty ? "" : "\"\(iname)\" ")\(jcfg(j, "device")) (\(iphoneMode(j) == "direct" ? "direct backups" : "Finder's backups")) -> \(dest)")
+            info("job \(j): iPhone \(iname.isEmpty ? "" : "\"\(printable(iname))\" ")\(jcfg(j, "device")) (\(iphoneMode(j) == "direct" ? "direct backups" : "Finder's backups")) -> \(dest)")
         } else {
             info("job \(j): \(src) -> \(dest)")
         }
@@ -30,12 +30,12 @@ func cmdStatus() {
                 info("  the backup disk will be full \(forecastText(fd)) at the current rate (see: diskdiary changes \(j))")
             }
         } else if r == 1 && REASON_CODE.hasPrefix("iphone_") {
-            info("  \(REASON)")
+            info("  \(printable(REASON))")
         } else {
-            info("  not ready: \(REASON)")
+            info("  not ready: \(printable(REASON))")
         }
         if let h = historyEntry(j) {
-            info("  last run: \(h[1]) \(humanAge(now() - (Int(h[0]) ?? 0)))\(h[7].isEmpty ? "" : ": \(h[7])")")
+            info(printable("  last run: \(h[1]) \(humanAge(now() - (Int(h[0]) ?? 0)))\(h[7].isEmpty ? "" : ": \(h[7])")"))
         }
         if let vr = verifyResult(dest) {
             let vbad = vr.int("corrupted") + vr.int("unreadable")
@@ -75,16 +75,16 @@ func cmdStatus() {
 func statusPhotos(_ j: String) {
     let folder = jcfg(j, "folder"), dname = photosGet(j, "device_name") ?? "", dev = jcfg(j, "device")
     info("")
-    info("photos \(j): \(dname.isEmpty ? "" : "\"\(dname)\" ")\(dev.isEmpty ? "any iPhone" : dev) -> \(folder)\(jcfg(j, "by_year", "no") == "yes" ? " (by year)" : "")")
+    info("photos \(j): \(dname.isEmpty ? "" : "\"\(printable(dname))\" ")\(dev.isEmpty ? "any iPhone" : dev) -> \(folder)\(jcfg(j, "by_year", "no") == "yes" ? " (by year)" : "")")
     if photosReady(j) == 0 {
         let imported = photosGet(j, "imported") ?? ""
         info("  ready; \(imported.isEmpty ? "0" : imported) item(s) imported so far; imports when the iPhone is connected by cable")
     } else {
-        info("  not ready: \(REASON)")
+        info("  not ready: \(printable(REASON))")
     }
     if jcfg(j, "delete_from_device", "no") == "yes" { info("  deletes imported items from the iPhone (delete_from_device = yes)") }
-    if let note = photosGet(j, "note"), !note.isEmpty { info("  note: \(note)") }
-    if let h = historyEntry(j) { info("  last run: \(h[1]) \(humanAge(now() - (Int(h[0]) ?? 0)))\(h[7].isEmpty ? "" : ": \(h[7])")") }
+    if let note = photosGet(j, "note"), !note.isEmpty { info("  note: \(printable(note))") }
+    if let h = historyEntry(j) { info(printable("  last run: \(h[1]) \(humanAge(now() - (Int(h[0]) ?? 0)))\(h[7].isEmpty ? "" : ": \(h[7])")")) }
     if let since = lockSince(folder) {
         if let pid = lockPid(folder) {
             info("  importing since \(dateMinutes(since)) (PID \(pid))")
@@ -340,7 +340,7 @@ func cmdSpotlight(_ args: [String]) {
             // where root's mdutil may not even see the disk (macOS privacy).
             runCommand(["mdutil", "-i", action, mp], stdout: .null, stderr: .null)
             if spotlightState(mp) != action && geteuid() != 0 {
-                runCommand(["sudo", "/usr/bin/mdutil", "-i", action, mp], stdout: .null)
+                runCommand(["/usr/bin/sudo", "/usr/bin/mdutil", "-i", action, mp], stdout: .null)
             }
             // mdutil can exit 0 and leave the state as it was.
             if spotlightState(mp) != action {

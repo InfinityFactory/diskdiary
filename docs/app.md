@@ -7,14 +7,22 @@ and both use the same config file (`~/.config/diskdiary/config`).
 ## Installing
 
 The app is built and signed **on your own Mac**, so macOS opens it without
-warnings. It is signed with a personal certificate, "DiskDiary local
-signing", created in your login keychain on the first install. It never
-leaves your Mac and is not tied to any Apple account. Because every
+warnings. It is signed with a personal certificate, "diskdiary local
+signing 2", created in your login keychain on the first install. Its key
+cannot be exported, never leaves your Mac and is not tied to any Apple
+account. Because every
 update is signed with the same certificate, permissions such as Full Disk
 Access keep working after updates. Each install asks for your
 login password to let `codesign` use the key: choose **Allow**, not
 **Always Allow**, so no other program can sign with it without asking (one
 that could would look like DiskDiary to macOS and get its permissions).
+
+Versions before 1.3.6 used a certificate named "diskdiary local signing",
+whose key other programs could use without asking. The first install of
+1.3.6 or later makes the new one, so macOS asks for Full Disk Access once
+more (remove the old DiskDiary entry in System Settings → Privacy &
+Security → Full Disk Access and turn it on again), and the installer
+prints the command that deletes the old certificate.
 
 You need Apple's Command Line Tools (`xcode-select --install`; the
 installer offers it). Pick one way:
@@ -284,7 +292,10 @@ run` in Terminal.
 
 When you connect a disk that holds DiskDiary backups not yet in your
 config, the app asks whether to set them up on this Mac. This is the same
-as `diskdiary adopt` (see the README). If you answer no, the app does not ask again
+as `diskdiary adopt` (see the README). For each backup it shows the folder
+it would back up and where to, and warns when that is your home folder,
+the whole disk or folders macOS protects: the settings come from the disk,
+so say yes only for a backup you made. If you answer no, the app does not ask again
 for that backup; **Find on Connected Disks…** in Settings → General offers it
 again.
 
@@ -301,7 +312,8 @@ The result is `gui/build/DiskDiary.app`, ad-hoc signed, with its own copy
 of the `diskdiary` command inside. The script also runs the core unit checks.
 `gui/build-app.sh --universal` builds for Apple Silicon and Intel at once
 (arm64 + x86_64, checked with `lipo`); `gui/make-release.sh` always does,
-then zips the app as `gui/build/diskdiary-VERSION.zip` with its SHA-256.
+then zips the app as `gui/build/diskdiary-VERSION.zip` with its SHA-256
+(which shows a download is complete, not who made it).
 
 The menu-bar icons are SVGs in `gui/Support/MenuBar`; after changing
 one, `gui/make-menubar-icon.sh` renders the PNGs (1x and 2x) that the build
@@ -310,7 +322,11 @@ copies into the app.
 Without Xcode the build uses the macOS 26 SDK: the macOS 27 SDK needs a
 SwiftUI compiler plugin that only ships with Xcode.
 
-`gui/selftest.zsh` runs the app against throwaway disk images: it prepares
+`gui/selftest.zsh` runs the app against throwaway disk images. It needs a
+test build, `DD_TESTHOOKS=1 gui/build-app.sh`: the stand-ins the tests use
+(fake iPhone, fake launchctl) are compiled only into such a build, which
+says "test build" in its version and which `gui/make-release.sh` refuses
+to package. It prepares
 a folder, backs up, stops, resumes and edits the config, then quits.
 `gui/selftest.zsh --keep` leaves every screen open for a look;
 `gui/selftest.zsh --shots DIR` saves a PNG of every screen into DIR

@@ -2,8 +2,38 @@ import Darwin
 import Foundation
 
 // Running other programs (rsync, diskutil, ...) and handling signals.
-// Programs are looked up in PATH, like a shell does, so tests can put
+// System programs are started from their fixed paths, never looked up in
+// PATH: a program put in front in PATH (or in a folder the user can write,
+// such as Homebrew's) would run with DiskDiary's Full Disk Access. Only a
+// test build (DD_TESTHOOKS) looks in PATH first, so tests can put
 // stand-ins (osascript, launchctl) in front of the real ones.
+
+/// The system programs the engine starts by name, and where they are.
+let SYSTEM_PROGRAMS: [String: String] = [
+    "awk": "/usr/bin/awk", "cat": "/bin/cat", "cmp": "/usr/bin/cmp", "cp": "/bin/cp",
+    "cut": "/usr/bin/cut", "df": "/bin/df", "diskutil": "/usr/sbin/diskutil", "du": "/usr/bin/du",
+    "find": "/usr/bin/find", "grep": "/usr/bin/grep", "head": "/usr/bin/head",
+    "launchctl": "/bin/launchctl", "ln": "/bin/ln", "ls": "/bin/ls", "mdfind": "/usr/bin/mdfind",
+    "mdutil": "/usr/bin/mdutil", "mkdir": "/bin/mkdir", "mv": "/bin/mv", "osascript": "/usr/bin/osascript",
+    "pgrep": "/usr/bin/pgrep", "plutil": "/usr/bin/plutil", "ps": "/bin/ps", "rm": "/bin/rm",
+    "sed": "/usr/bin/sed", "sleep": "/bin/sleep", "sort": "/usr/bin/sort", "stat": "/usr/bin/stat",
+    "sudo": "/usr/bin/sudo", "sync": "/bin/sync", "tail": "/usr/bin/tail", "touch": "/usr/bin/touch",
+    "tr": "/usr/bin/tr", "xargs": "/usr/bin/xargs",
+]
+
+/// The path to start for ARGV0: as it is with a slash, else the system
+/// program's fixed path. A name not in SYSTEM_PROGRAMS is a mistake in
+/// this program: it stops at once rather than search PATH.
+func programPath(_ name: String) -> String {
+    if name.isEmpty || name.contains("/") { return name }
+    guard let fixed = SYSTEM_PROGRAMS[name] else {
+        fatalError("diskdiary: internal error: no fixed path for the program '\(name)'")
+    }
+    #if DD_TESTHOOKS
+    if let p = commandPath(name) { return p }
+    #endif
+    return fixed
+}
 
 /// The signal waiting to be handled (0: none). Set by the signal handler
 /// only; handled at the next waiting point, as a shell runs its traps.
@@ -44,7 +74,7 @@ func childEnvironment(_ changes: [String: String?]) -> [String] {
     return env.map { "\($0.key)=\($0.value)" }
 }
 
-/// Starts ARGV[0] (looked up in PATH unless it has a slash). Returns the pid,
+/// Starts ARGV[0] (a system program by name: see programPath). Returns the pid,
 /// or nil when it cannot be started (as a shell's "command not found").
 func spawn(_ argv: [String], env: [String: String?] = [:], stdin: Input = .inherit,
            stdout: Output = .inherit, stderr: Output = .inherit, cwd: String? = nil,
@@ -104,8 +134,7 @@ func spawn(_ argv: [String], env: [String: String?] = [:], stdin: Input = .inher
         sigaction(SIGINT, &ign, &oldInt)
         sigaction(SIGQUIT, &ign, &oldQuit)
     }
-    // posix_spawnp looks the program up in this process's PATH.
-    let rc = posix_spawnp(&pid, argv[0], &fa, &attr, &cargs, &cenv)
+    let rc = posix_spawn(&pid, programPath(argv[0]), &fa, &attr, &cargs, &cenv)
     if background {
         sigaction(SIGINT, &oldInt, nil)
         sigaction(SIGQUIT, &oldQuit, nil)
@@ -207,7 +236,9 @@ func sleepSeconds(_ seconds: Double) {
     }
 }
 
+#if DD_TESTHOOKS
 /// The full path of program NAME in PATH, like zsh's $commands[NAME].
+/// Test builds only: there, stand-ins in PATH replace the real programs.
 func commandPath(_ name: String) -> String? {
     let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
     for dir in path.split(separator: ":", omittingEmptySubsequences: true) {
@@ -216,6 +247,7 @@ func commandPath(_ name: String) -> String? {
     }
     return nil
 }
+#endif
 
 /// kill -0: true while PID runs (or exists and belongs to someone else).
 func processAlive(_ pid: pid_t) -> Bool { kill(pid, 0) == 0 }

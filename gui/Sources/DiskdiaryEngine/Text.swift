@@ -64,6 +64,23 @@ func jsonStr(_ s: String) -> String {
 
 func jsonBool(_ b: Bool) -> String { b ? "true" : "false" }
 
+/// S for a terminal: control characters (C0 but tab, DEL, C1) become ?, so
+/// a name read from a disk or a device cannot send escape sequences. With
+/// LINES, line breaks are kept (output made of several lines).
+func printable(_ s: String, lines: Bool = false) -> String {
+    var r = ""
+    r.unicodeScalars.reserveCapacity(s.unicodeScalars.count)
+    for u in s.unicodeScalars {
+        let v = u.value
+        if (v < 0x20 && u != "\t" && !(lines && u == "\n")) || (v >= 0x7f && v < 0xa0) {
+            r.unicodeScalars.append("?")
+        } else {
+            r.unicodeScalars.append(u)
+        }
+    }
+    return r
+}
+
 /// A whole number read from a file (history, check results, state), as a
 /// JSON number: FALLBACK when it is missing, damaged or out of range, so one
 /// bad value never makes the whole output invalid JSON.

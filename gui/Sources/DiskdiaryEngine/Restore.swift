@@ -24,9 +24,16 @@ func cmdRestore(_ argv: [String]) {
     let src = jcfg(job, "source"), dest = jcfg(job, "dest")
     _ = availableDest(job)
     if snap == "latest" { snap = readLink("\(dest)/latest") ?? "" }
-    guard isSnapshotName(snap) && isDir("\(dest)/\(snap)") else { die("\(job): no snapshot '\(pos[1])' (see: diskdiary list \(job))") }
+    // A real folder: a link named like a snapshot would read from anywhere.
+    guard isSnapshotName(snap) && isPlainDir("\(dest)/\(snap)") else { die("\(job): no snapshot '\(pos[1])' (see: diskdiary list \(job))") }
     guard let rel = jobRelpath(job, what) else { die("\(what) is not in the source of \(job) (\(src))") }
     let from = "\(dest)/\(snap)" + (rel.isEmpty ? "" : "/\(rel)")
+    // Nor through a linked folder on the way; the item itself may be a link
+    // (restored as a link).
+    if !rel.isEmpty {
+        let top = resolvedPath("\(dest)/\(snap)"), parent = resolvedPath(dirname(from))
+        if parent != top && !parent.hasPrefix(top + "/") { die("\(rel) is not in snapshot \(snap): a folder on the way is a link out of it") }
+    }
     if !existsOrLink(from) { die("\(rel) is not in snapshot \(snap) (see: diskdiary versions \(job) \(shellQuoteMinimal(rel)))") }
     var target: String
     if !to.isEmpty {
@@ -110,6 +117,8 @@ func findBackups(_ roots: [String]) -> [String] {
             let h = dirname(m)
             let rel = h.hasPrefix(d) ? String(h.dropFirst(d.count)) : h
             if insideSnapshot(rel) { continue }         // a copy of a backup, in a backup
+            // The path goes into the config: a line break in a folder name would add settings.
+            if hasControlChar(h) { warn("\(visible(h)): a folder name has a control character; skipped"); continue }
             if isFile(h + "/" + MARKER) { found.append(h) }
         }
     }
@@ -126,80 +135,83 @@ private func withConfigAside<T>(keepPhotos: Bool = false, _ body: () -> T) -> T 
     return body()
 }
 
-/// A saved settings file read on its own: the job's source and the
-/// keepalive names; nil when it does not load or is not just that job.
-func readSaved(_ dir: String, _ job: String) -> (source: String, keepalives: [String])? {
-    withConfigAside {
-        guard (try? loadConfig(dir + "/" + JOBFILE)) != nil else { return nil }
-        guard JOBS.contains(job) && JOBS.count == 1 else { return nil }
-        return (CFG["job.\(job).source"] ?? "", KEEPALIVES)
-    }
+/// True if S holds a control character (C0, DEL, U+0085, U+2028, U+2029):
+/// in a path or a setting from a disk it could start a new line in the config.
+func hasControlChar(_ s: String) -> Bool {
+    s.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7F || $0.value == 0x85 || $0.value == 0x2028 || $0.value == 0x2029 }
 }
 
-/// "[job NAME]" / "[keepalive NAME]" at the start of a line: (section, name).
-private func sectionHeader(_ line: String) -> (String, String)? {
-    for kind in ["job", "keepalive"] {
-        let head = "[" + kind
-        guard line.hasPrefix(head) else { continue }
-        let rest = line.dropFirst(head.count)
-        let isWS: (Character) -> Bool = { $0 == " " || $0 == "\t" || $0 == "\r" || $0 == "\u{0B}" || $0 == "\u{0C}" }
-        let ws = rest.prefix(while: isWS)
-        guard !ws.isEmpty else { continue }
-        let after = rest.dropFirst(ws.count)
-        let name = after.prefix { $0 != "]" }
-        if !name.isEmpty {
-            guard after.dropFirst(name.count).first == "]" else { continue }
-            return (kind, String(name))
-        }
-        // The space run gives its last character to the name: "[job  ]".
-        if ws.count >= 2 && after.first == "]" { return (kind, String(ws.last!)) }
-    }
-    return nil
-}
-
-private func settingLine(_ line: String, _ key: String) -> Bool {
-    guard line.hasPrefix(key) else { return false }
-    let rest = line.dropFirst(key.count).drop { $0 == " " || $0 == "\t" || $0 == "\r" || $0 == "\u{0B}" || $0 == "\u{0C}" }
-    return rest.first == "="
+/// S with its control characters shown as '?', safe to print.
+func visible(_ s: String) -> String {
+    var r = String.UnicodeScalarView()
+    for c in s.unicodeScalars { r.append(hasControlChar(String(c)) ? "?" : c) }
+    return String(r)
 }
 
 /// The settings adopt never takes from a disk: they could delete files on
 /// this Mac (rsync_options such as --remove-source-files, delete_source).
 let ADOPT_LEFT_OUT = ["rsync_options", "delete_source"]
 
+/// A backup's saved settings, read with the config's own rules: the job's
+/// settings (an exclude once per pattern, in order), the ones left out, and
+/// its keepalives.
+struct SavedSettings {
+    var source: String
+    var job: [(key: String, value: String)]
+    var leftOut: [String]
+    var keepalives: [(name: String, settings: [(key: String, value: String)])]
+}
+
+/// The known settings of a section in CFG, in the schema's order.
+private func savedSection(_ kind: String, _ name: String) -> [(key: String, value: String)] {
+    var r: [(key: String, value: String)] = []
+    for key in KNOWN_KEYS[kind] ?? [] {
+        guard let v = CFG["\(kind).\(name).\(key)"] else { continue }
+        if kind == "job" && key == "source" && isIphone(name) { continue }   // computed from the device
+        for e in key == "exclude" ? v.nonEmptyLines : [v] { r.append((key, e)) }
+    }
+    return r
+}
+
+/// A saved settings file read on its own, by loadConfig itself; nil when it
+/// does not load, is not just the job JOB, or a value holds a control character.
+func readSaved(_ dir: String, _ job: String) -> SavedSettings? {
+    withConfigAside {
+        guard (try? loadConfig(dir + "/" + JOBFILE)) != nil else { return nil }
+        guard JOBS == [job] && PHOTOS.isEmpty else { return nil }
+        var settings = savedSection("job", job)
+        let left = ADOPT_LEFT_OUT.filter { k in settings.contains { $0.key == k } }
+        settings.removeAll { ADOPT_LEFT_OUT.contains($0.key) }
+        let s = SavedSettings(source: CFG["job.\(job).source"] ?? "", job: settings, leftOut: left,
+                              keepalives: KEEPALIVES.map { ($0, savedSection("keepalive", $0)) })
+        let values = [s.source] + s.job.map(\.value) + s.keepalives.flatMap { $0.settings.map(\.value) }
+        return values.contains(where: hasControlChar) ? nil : s
+    }
+}
+
+/// "key = value" as loadConfig reads it back: quoted when the value has
+/// spaces at an end or quotes around it, which would otherwise be lost.
+private func settingText(_ key: String, _ value: String) -> String {
+    let v = homeRel(value)
+    let ends = [v.first, v.last].compactMap { $0 }
+    let quote = ends.contains { $0.isWhitespace } || (v.count >= 2 && ends.allSatisfy { $0 == "\"" || $0 == "'" })
+    return "\(key) = " + (quote ? "\"\(v)\"" : v)
+}
+
 /// The sections to add for the backup in DIR: only the job JOB that its
 /// marker names and its keepalives, never [global] or anything else the
-/// file holds (it is on a disk that may come from someone else). dest becomes
-/// DIR and the keepalives point at DIR's volume (the disk may have a new
-/// name here). Keepalives in SKIP are left out.
-func adoptText(_ b: String, _ job: String, _ skip: [String]) -> String {
+/// file holds (it is on a disk that may come from someone else). They are
+/// written afresh from what was read, never copied line by line. dest
+/// becomes DIR and the keepalives point at DIR's volume (the disk may have a
+/// new name here). Keepalives in SKIP are left out.
+func adoptText(_ b: String, _ job: String, _ saved: SavedSettings, _ skip: [String]) -> String {
     let mp = volInfo(b, "MountPoint") ?? ""
-    var section = "", name = ""
-    var lines = (readText(b + "/" + JOBFILE) ?? "").components(separatedBy: "\n")
-    if lines.last == "" { lines.removeLast() }
-    var out: [String] = []
-    for var line in lines {
-        if line.hasPrefix("#") { continue }
-        if let (s, n) = sectionHeader(line) {
-            section = s; name = n
-        } else if line.drop(while: { $0 == " " || $0 == "\t" }).hasPrefix("[") {
-            section = "other"; name = ""     // [global], [photos] or unknown: dropped
-        }
-        switch section {
-        case "job" where name == job: break
-        case "keepalive" where !skip.contains(name): break
-        default: continue
-        }
-        if section == "job", let k = ADOPT_LEFT_OUT.first(where: { settingLine(line, $0) }) {
-            out.append("# '\(k)' from the backup disk was left out; set it here again if you want it")
-            continue
-        }
-        if section == "job" && settingLine(line, "dest") {
-            line = "dest = \(b)"
-        } else if section == "keepalive" && !mp.isEmpty && settingLine(line, "volume") {
-            line = "volume = \(mp)"
-        }
-        out.append(line)
+    var out = ["[job \(job)]"]
+    for (k, v) in saved.job { out.append(settingText(k, k == "dest" ? b : v)) }
+    for k in saved.leftOut { out.append("# '\(k)' from the backup disk was left out; set it here again if you want it") }
+    for (name, settings) in saved.keepalives where !skip.contains(name) {
+        out += ["", "[keepalive \(name)]"]
+        for (k, v) in settings { out.append(settingText(k, k == "volume" && !mp.isEmpty ? mp : v)) }
     }
     return out.joined(separator: "\n")
 }
@@ -245,12 +257,13 @@ func cmdAdopt(_ argv: [String]) {
         default: break
         }
         var skip: [String] = []
-        for k in saved.keepalives {
+        for (k, _) in saved.keepalives {
             if KEEPALIVES.contains(k) || newKas.contains(k) { skip.append(k) } else { newKas.append(k) }
         }
-        text += "\n# added by 'diskdiary adopt' from \(b)\n" + adoptText(b, job, skip).chompingNewlines + "\n"
+        text += "\n# added by 'diskdiary adopt' from \(b)\n" + adoptText(b, job, saved, skip) + "\n"
         newJobs.append(job)
-        report.append("\(job): the backup in \(b) (\(n) snapshot(s))")
+        // The source comes from the disk too: always show what will be backed up.
+        report.append("\(job): the backup in \(b) (\(n) snapshot(s)), backing up \(src)")
         if !isDir(src) { missing.append("\(job): the source \(src) is not on this Mac; connect it, or change 'source' in the config") }
     }
     if json {

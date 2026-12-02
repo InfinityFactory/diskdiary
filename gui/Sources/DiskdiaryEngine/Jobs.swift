@@ -12,12 +12,20 @@ func snapshots(_ dest: String) -> [String] {
     }.sorted { $0.cLess($1) }
 }
 
-/// The snapshots dated no later than a day from now, oldest first. A
-/// folder dated in the future (a wrong clock, or made by someone else) never
-/// takes the place of the newest snapshot, and never fills the retention
-/// slots so that real snapshots are pruned; it is left alone.
+/// How far in the future a snapshot's name may be. Names are local time:
+/// in the hour repeated when summer time ends a name reads up to an hour
+/// later than it was made, plus a few minutes of clock difference.
+let FUTURE_SLACK = 3600 + 300
+
+/// The snapshots dated no later than FUTURE_SLACK from now, oldest first. A
+/// folder dated further in the future (a wrong clock, or made by someone
+/// else) never takes the place of the newest snapshot, and never fills the
+/// retention slots so that real snapshots are pruned; it is left alone.
+/// (After a move to a time zone further west, the last snapshots made
+/// before it count as future for at most the difference: they are only
+/// left alone meanwhile.)
 func pastSnapshots(_ dest: String) -> [String] {
-    let limit = now() + 86400
+    let limit = now() + FUTURE_SLACK
     return snapshots(dest).filter { (snapEpoch($0) ?? 0) <= limit }
 }
 
@@ -228,9 +236,15 @@ func iphoneEncrypted(_ job: String) -> String? {
 /// True when a backup folder says it is complete (Status.plist: finished).
 func backupFinished(_ dir: String) -> Bool { plistGet("\(dir)/Status.plist", "SnapshotState") == "finished" }
 
-/// libimobiledevice's tools, for direct mode: in PATH, or in Homebrew's folders.
+/// libimobiledevice's tools, for direct mode: in Homebrew's folders, never
+/// through PATH (a test build looks in PATH first, for tests/fake-idevice).
 func ideviceTool(_ name: String) -> String? {
-    for c in [commandPath(name), "/opt/homebrew/bin/\(name)", "/usr/local/bin/\(name)"] {
+    #if DD_TESTHOOKS
+    let found = [commandPath(name), "/opt/homebrew/bin/\(name)", "/usr/local/bin/\(name)"]
+    #else
+    let found: [String?] = ["/opt/homebrew/bin/\(name)", "/usr/local/bin/\(name)"]
+    #endif
+    for c in found {
         if let c, !c.isEmpty, isExecutableFile(c) { return c }
     }
     return nil
@@ -267,6 +281,11 @@ func photosGet(_ job: String, _ key: String) -> String? {
 func isDiskdiaryPid(_ pid: String) -> Bool {
     guard pid.isDigits else { return false }
     guard let cmd = shellValue(["ps", "-p", pid, "-o", "command="]) else { return false }
+    return isDiskdiaryCommand(cmd)
+}
+
+/// True when the command line CMD (ps -o command=) runs diskdiary.
+func isDiskdiaryCommand(_ cmd: String) -> Bool {
     // The program itself (".../diskdiary ARGS"), not just any command line
     // that mentions the word.
     let isSpace: (Character) -> Bool = { $0 == " " || $0 == "\t" || $0 == "\n" || $0 == "\r" || $0 == "\u{0B}" || $0 == "\u{0C}" }
@@ -279,6 +298,12 @@ func isDiskdiaryPid(_ pid: String) -> Bool {
         if okBefore && okAfter { return true }
         search = cmd.index(after: r.lowerBound)
     }
+    // The command run inside the app: ".../NAME.app/Contents/MacOS/EXE --cli ARGS".
+    if let m = cmd.range(of: ".app/Contents/MacOS/") {
+        let rest = cmd[m.upperBound...]
+        if let c = rest.range(of: " --cli"), !rest[..<c.lowerBound].contains("/"),
+           c.upperBound == rest.endIndex || isSpace(rest[c.upperBound]) { return true }
+    }
     return false
 }
 
@@ -290,12 +315,102 @@ func procStart(_ pid: String) -> Int? {
     return parseLocalTime(words, "%a %b %e %T %Y")
 }
 
+/// The arguments of process PID (argv), when it runs as this user; nil
+/// otherwise or when they cannot be read.
+func procArgs(_ pid: pid_t) -> [String]? {
+    var kp = kinfo_proc(), ksize = MemoryLayout<kinfo_proc>.stride
+    var kmib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+    guard sysctl(&kmib, 4, &kp, &ksize, nil, 0) == 0, ksize > 0, kp.kp_eproc.e_ucred.cr_uid == getuid() else { return nil }
+    var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+    var size = 0
+    guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 4 else { return nil }
+    var buf = [UInt8](repeating: 0, count: size)
+    guard sysctl(&mib, 3, &buf, &size, nil, 0) == 0, size > 4 else { return nil }
+    // argc, the program's path, NUL padding, then argc NUL-ended arguments.
+    let argc = Int(buf.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) })
+    var i = 4
+    while i < size && buf[i] != 0 { i += 1 }
+    while i < size && buf[i] == 0 { i += 1 }
+    var args: [String] = []
+    while args.count < argc && i < size {
+        let start = i
+        while i < size && buf[i] != 0 { i += 1 }
+        args.append(String(decoding: buf[start..<i], as: UTF8.self))
+        i += 1
+    }
+    return args.count == argc ? args : nil
+}
+
+/// Where the engine's own arguments start in ARGV: after "--cli" when the
+/// engine runs inside the app (".../X.app/Contents/MacOS/X --cli ARGS", as
+/// the app and its agents start it), else after ".../diskdiary". Nil when
+/// ARGV is neither.
+func engineArgsStart(_ argv: [String]) -> Int? {
+    if argv.count >= 2, argv[0].contains(".app/Contents/MacOS/"), argv[1] == "--cli" { return 2 }
+    if let me = argv.firstIndex(where: { basename($0) == "diskdiary" }) { return me + 1 }
+    return nil
+}
+
+/// The engine's commands that never take a lock: a process running one of
+/// them (the keepalive agent, a status) never holds one.
+private let LOCKLESS_COMMANDS: Set<String> = [
+    "check", "init", "list", "status", "changes", "diff", "history", "spotlight", "versions", "pause",
+    "resume", "stop", "restore", "adopt", "install", "uninstall", "keepalive", "unlock", "doctor",
+    "iphone-devices", "version", "help",
+]
+
+/// True when ARGV (a diskdiary command line) can be a run that takes the lock
+/// NAME of DEST: a backup, prune, import or iPhone restore for the backup
+/// lock, a check for the check lock, of a job of this config that uses DEST
+/// (or of every job). A pid file on a disk can name any process; this keeps
+/// one naming the keepalive agent, or a run of another job, from blocking
+/// backups or being stopped by `diskdiary stop`.
+func lockCommandFits(_ argv: [String], _ dest: String, _ name: String) -> Bool {
+    guard let start = engineArgsStart(argv) else { return false }
+    var a = argv[start...]
+    // The global options (see Dispatcher).
+    while let o = a.first {
+        if o == "--config" { a = a.dropFirst(2) }
+        else if o.hasPrefix("--config=") || o == "-q" || o == "--quiet" { a = a.dropFirst() }
+        else if o == "--" { a = a.dropFirst(); break }
+        else { break }
+    }
+    guard let cmd = a.first else { return false }
+    if LOCKLESS_COMMANDS.contains(cmd) { return false }
+    let checkLock = name == VERIFY_LOCK
+    var named: [String] = []
+    var rest = a.dropFirst()
+    switch cmd {
+    case "auto": return true                         // backs up, then checks
+    case "verify": if !checkLock { return false }
+    case "run", "iphone-restore": if checkLock { return false }
+    case "prune":
+        if checkLock || rest.first == "-n" || rest.first == "--dry-run" { return false }
+    default: return true    // not a command of this engine: kept as it always was
+    }
+    while let w = rest.first {
+        rest = rest.dropFirst()
+        if w == "--sample" { rest = rest.dropFirst(); continue }
+        if w == "--" { named += rest; break }
+        if !w.hasPrefix("-") { named.append(w) }
+    }
+    // verify and iphone-restore: JOB then SNAPSHOT.
+    if cmd == "verify" || cmd == "iphone-restore" { named = Array(named.prefix(1)) }
+    if named.isEmpty { return true }                 // every job
+    func trimmed(_ p: String) -> String { p.count > 1 && p.hasSuffix("/") ? String(p.dropLast()) : p }
+    return named.contains { j in
+        JOBS.contains(j) && [jcfg(j, "dest"), jcfg(j, "folder")].contains { !$0.isEmpty && trimmed($0) == trimmed(dest) }
+    }
+}
+
 /// The PID of the diskdiary process that holds the lock LOCKDIR: the one it
-/// names, still running diskdiary, and started before the lock was taken.
+/// names, still running diskdiary as this user, with a command line that
+/// takes this lock, and started before the lock was taken.
 func lockHolder(_ lockdir: String) -> String? {
     guard let pidText = readText("\(lockdir)/pid") else { return nil }
     let pid = pidText.chompingNewlines
     guard isDiskdiaryPid(pid), let t = mtime("\(lockdir)/pid") else { return nil }
+    guard let p = pid_t(pid), let argv = procArgs(p), lockCommandFits(argv, dirname(lockdir), basename(lockdir)) else { return nil }
     // A pid file dated in the future would pass the start-time check below.
     if t > now() + 60 { return nil }
     if let s = procStart(pid), s > t + 2 { return nil }

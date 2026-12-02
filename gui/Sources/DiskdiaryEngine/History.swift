@@ -83,7 +83,7 @@ func cmdHistory(_ argv: [String]) -> Int32 {
         if !r[4].isEmpty { more += "  \(r[4])" }
         if isPositiveNumber(r[5]) { more += "  \(humanSize(Int(r[5])!)) new" }
         if !r[7].isEmpty { more += "  \(r[7])" }
-        out("\(strftime("%Y-%m-%d %H:%M", Int(r[0]) ?? 0))  \(what)\(more)")
+        out(printable("\(strftime("%Y-%m-%d %H:%M", Int(r[0]) ?? 0))  \(what)\(more)"))
     }
     return 0
 }
@@ -141,11 +141,20 @@ func cmdChanges(_ argv: [String]) -> Int32 {
         return 0
     }
     let paths = snaps.map { "\(dest)/\($0)" }
-    return pipeline([
+    return textPipeline(json, [
         stage(["du", "-k", "--"] + paths, stderr: .null),
         stage(["awk", "-F\t", "-v", "dest=\(dest)/", "-v", "first=\(snaps[0])", "-v", "n=\(n)",
                "-v", "json=\(json ? 1 : 0)", "-v", "job=\(job)", AWK_CHANGES]),
     ])
+}
+
+/// pipeline for a command's output: JSON as it comes; text with the
+/// control characters in names from the disk made harmless (printable).
+func textPipeline(_ json: Bool, _ cmds: [(argv: [String], env: [String: String?], stderr: Output)]) -> Int32 {
+    if json { return pipeline(cmds) }
+    let r = capturePipeline(cmds)
+    outRaw(printable(String(decoding: r.out, as: UTF8.self), lines: true))
+    return r.status
 }
 
 // ---------------------------------------------------------------- diff
@@ -186,7 +195,7 @@ func cmdDiff(_ argv: [String]) -> Int32 {
     orDie { try findRsync() }
     // A dry run that would turn OLD into NEW lists exactly what differs.
     // Unchanged files are hard links with the same size and time: skipped fast.
-    return pipeline([
+    return textPipeline(json, [
         stage([RSYNC, "-rlt", "-n", "--delete", "--no-human-readable", "--out-format=%i|%l|%n", "--",
                "\(dest)/\(new)/", "\(dest)/\(old)/"], stderr: .null),
         stage(["awk", "-F|", AWK_DIFF_LIST]),
@@ -235,7 +244,7 @@ func pathSignature(_ p: String) -> [String] {
     if isDir(p) && !isSymlink(p) {
         let r = capturePipeline([
             stage(["find", ".", "!", "-type", "d", "-print0"], stderr: .null),
-            stage(["xargs", "-0", "stat", "-f", "%i %z %m %N"], stderr: .null),
+            stage(["xargs", "-0", "/usr/bin/stat", "-f", "%i %z %m %N"], stderr: .null),
         ], cwd: p)
         let out = String(decoding: r.out, as: UTF8.self).chompingNewlines
         let digest = Insecure.MD5.hash(data: Data((out + "\n").utf8))
@@ -286,7 +295,9 @@ func cmdVersions(_ argv: [String]) -> Int32 {
     var first: [String] = [], last: [String] = [], size: [String] = [], mtimes: [String] = []
     for snap in all {
         let p = "\(dest)/\(snap)/\(rel)"
-        if !existsOrLink(p) { prev = ""; continue }
+        // A folder on the way that is a link out of the snapshot: not a version.
+        let root = resolvedPath("\(dest)/\(snap)"), parent = resolvedPath(dirname(p))
+        if !existsOrLink(p) || !(parent == root || parent.hasPrefix(root + "/")) { prev = ""; continue }
         let sig = pathSignature(p)
         func w(_ i: Int) -> String { i < sig.count ? sig[i] : "" }
         kind = w(3)
@@ -307,13 +318,13 @@ func cmdVersions(_ argv: [String]) -> Int32 {
         out("{\"job\":\(jsonStr(job)),\"path\":\(jsonStr(rel)),\"kind\":\(jsonStr(kind)),\"versions\":[\(items.joined(separator: ","))]}")
         return 0
     }
-    if n == 0 { info("\(job): \(rel) is in none of the \(all.count) snapshot(s)"); return 0 }
-    info("\(job): \(n) version(s) of \(rel), newest first")
+    if n == 0 { info("\(job): \(printable(rel)) is in none of the \(all.count) snapshot(s)"); return 0 }
+    info("\(job): \(n) version(s) of \(printable(rel)), newest first")
     for i in stride(from: n - 1, through: 0, by: -1) {
         var span = first[i]
         if last[i] != first[i] { span += " to \(last[i])" }
         info("  \(span)  \(humanSize(Int(size[i]) ?? 0)), modified \(strftime("%Y-%m-%d %H:%M", Int(mtimes[i]) ?? 0))")
     }
-    info("restore one with: diskdiary restore \(job) SNAPSHOT \(shellQuoteMinimal(rel)) [TO]")
+    info("restore one with: diskdiary restore \(job) SNAPSHOT \(printable(shellQuoteMinimal(rel))) [TO]")
     return 0
 }

@@ -7,6 +7,11 @@ setopt err_exit no_unset pipe_fail
 cd "${0:A:h}"
 # Universal, so the zip also runs on Intel Macs with macOS 26.
 ./build-app.sh --universal
+# A test build (DD_TESTHOOKS=1) lets other programs steer the app: never release one.
+if [[ $(build/DiskDiary.app/Contents/Resources/diskdiary --version) == *"test build"* ]]; then
+  print -u2 "this is a test build (DD_TESTHOOKS): unset DD_TESTHOOKS and run make-release.sh again"
+  exit 1
+fi
 readonly VERSION=$(build/DiskDiary.app/Contents/Resources/diskdiary --version | awk '{print $2}')
 # A version is handed out once: if it is already tagged on another commit,
 # raise ddVersion in Sources/DiskdiaryEngine/Version.swift and add a

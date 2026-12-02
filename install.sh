@@ -21,6 +21,10 @@ setopt err_exit pipe_fail no_unset
 # Everything runs inside main, with stdin from /dev/null: when the script
 # is piped into zsh, no command can swallow the rest of it.
 main() {
+  # Nothing built or installed here may be writable by group or others:
+  # whoever could change a file inside the app could run code as DiskDiary
+  # (an app that may hold Full Disk Access).
+  umask 022
   readonly REPO=InfinityFactory/diskdiary
   src= ref= dest=/Applications sign=1
   while (( $# )); do
@@ -70,7 +74,12 @@ main() {
     fi
     mkdir -p "$work/src"
     if [[ $ref == v[0-9]* ]]; then
-      # A release: its source archive, checked against its published SHA-256.
+      # A release: its source archive, checked against the SHA-256 file
+      # attached to the same release. Both come from the same place, so this
+      # catches a damaged or truncated download, not a tampered release:
+      # whoever could replace the archive could replace its checksum too.
+      # The real protection is HTTPS to github.com and the security of the
+      # repository's release assets.
       local tgz=diskdiary-${ref#v}-source.tar.gz
       local base=https://github.com/$REPO/releases/download/$ref
       say "downloading DiskDiary ${ref#v}"
@@ -78,7 +87,8 @@ main() {
       curl -fsSL -o "$work/$tgz.sha256" "$base/$tgz.sha256" || fail "could not download the checksum of $tgz"
       local want=$(awk '{ print $1; exit }' "$work/$tgz.sha256")
       local got=$(shasum -a 256 "$work/$tgz" | awk '{ print $1 }')
-      [[ -n $want && $want == $got ]] || fail "$tgz does not match its published checksum; nothing was installed"
+      [[ -n $want && $want == $got ]] || fail "$tgz does not match the checksum published with it (damaged download?); nothing was installed"
+      say "checksum OK (the download is complete and undamaged)"
       tar -xzf "$work/$tgz" -C "$work/src" --strip-components 1 || fail "could not unpack $tgz"
     else
       say "downloading DiskDiary ($ref, not a release: no checksum to check)"
@@ -112,6 +122,10 @@ main() {
     if [[ -e $old ]]; then rm -rf -- "$old" || fail "cannot replace $old"; fi
   done
   ditto "$app" "$target"
+  # umask covers what was built here; this also covers a --source folder
+  # whose files were group-writable. Modes are not part of the signature.
+  chmod -R go-w -- "$target"
+  codesign --verify --strict --deep "$target" || fail "the installed app's signature is not valid: $target"
   version=$("$target/Contents/Resources/diskdiary" version)
   say "installed $target ($version)"
 

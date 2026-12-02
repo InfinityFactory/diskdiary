@@ -1157,6 +1157,7 @@ st=$(dd_ status --json)
 check "status --json: destination missing" eval '[[ $(jget "$st" jobs.0.state) == unavailable && $(jget "$st" jobs.0.reason_code) == dest_missing && $(jget "$st" jobs.0.dest_available) == false ]]'
 check "list --json: destination not available" test "$(jget "$(dd_ list --json)" jobs.0.available)" = false
 
+for f in $ROOT/tests/sec-*.zsh(N); do source $f; done
 check "the tests wrote nothing into the real log folder" eval '! grep -rqs -e "$SRCVOL" -e "$DSTVOL" ~/Library/Logs/diskdiary'
 
 print ""

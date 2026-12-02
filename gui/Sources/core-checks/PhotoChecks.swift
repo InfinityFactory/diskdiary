@@ -66,6 +66,22 @@ final class PhotoLab {
     }
 }
 
+/// A FolderPhotoDevice whose items have no date taken.
+final class UndatedDevice: PhotoDevice, @unchecked Sendable {
+    let base: FolderPhotoDevice
+    init(_ base: FolderPhotoDevice) { self.base = base }
+    var name: String { base.name }
+    var udid: String { base.udid }
+    var canDelete: Bool { base.canDelete }
+    var iCloudPhotos: Bool { base.iCloudPhotos }
+    func items() async throws -> [PhotoItem] {
+        try await base.items().map { PhotoItem(id: $0.id, name: $0.name, folder: $0.folder, size: $0.size, date: nil) }
+    }
+    func download(_ item: PhotoItem, into dir: URL) async throws -> URL { try await base.download(item, into: dir) }
+    func delete(_ items: [PhotoItem]) async throws -> Set<String> { try await base.delete(items) }
+    func cancel() { base.cancel() }
+}
+
 func photoChecks() {
     print("photo import")
     let fm = FileManager.default
@@ -216,7 +232,7 @@ func photoChecks() {
     check("a photo listed three times by the iPhone is saved once, and the other photo with its name apart",
           dup.files() == ["IMG_7234 1.HEIC", "IMG_7234.HEIC"]
           && Set([dup.text("IMG_7234.HEIC"), dup.text("IMG_7234 1.HEIC")]) == ["the same photo", "another photo, same name and date"]
-          && rdup?.imported == 2 && rdup?.duplicates == 2 && rdup?.adopted == 0 && ddup.downloads == 2)
+          && rdup?.imported == 2 && rdup?.duplicates == 2 && rdup?.adopted == 0 && ddup.downloads == 4)
     check("the list records each of the three items, with the one file",
           dup.list()?.items.filter({ $0.size == 14 }).map(\.saved).count == 3
           && Set(dup.list()?.items.filter({ $0.size == 14 }).map(\.saved) ?? []).count == 1 && dup.list()?.items.count == 4)
@@ -254,6 +270,81 @@ func photoChecks() {
           && qd.list()?.items.first(where: { $0.name == "IMG_0002.HEIC" })?.saved == "IMG_0002 1.HEIC")
     let (_, dqd3, _) = qd.run(delete: true)
     check("and it is deleted the next time", dqd3.deleted == ["100APPLE/IMG_0002.HEIC"])
+
+    // Items with the same key (name, date taken, size) are told apart by their bytes.
+    let sk = PhotoLab()
+    sk.add("100APPLE/IMG_0060.HEIC", "aaaa")
+    sk.add("101APPLE/IMG_0060.HEIC", "bbbb")    // same name, date and size, other bytes
+    let (rsk1, dsk1, _) = sk.run(delete: true)
+    check("two items with the same key in one run are both downloaded and both saved",
+          dsk1.downloads == 2 && rsk1?.imported == 2 && dsk1.deleted.isEmpty
+          && Set([sk.text("IMG_0060.HEIC"), sk.text("IMG_0060 1.HEIC")]) == ["aaaa", "bbbb"])
+    let (rsk2, dsk2, _) = sk.run(delete: true)
+    check("they are deleted only after each one's download is compared with a copy",
+          dsk2.downloads == 2 && Set(dsk2.deleted) == ["100APPLE/IMG_0060.HEIC", "101APPLE/IMG_0060.HEIC"] && rsk2?.outcome == "ok")
+
+    let lk = PhotoLab()
+    lk.add("100APPLE/IMG_0061.HEIC", "aaaa")
+    _ = lk.run(delete: true)
+    lk.add("101APPLE/IMG_0061.HEIC", "bbbb")    // appears later with the same key
+    let (rlk2, dlk2, _) = lk.run(delete: true)
+    check("an item that later appears with an imported item's key is copied, and nothing is deleted on the key",
+          dlk2.deleted.isEmpty && rlk2?.imported == 1 && Set(lk.files().compactMap { lk.text($0) }) == ["aaaa", "bbbb"])
+    let (_, dlk3, _) = lk.run(delete: true)
+    check("both are deleted the next time, after comparing",
+          Set(dlk3.deleted) == ["100APPLE/IMG_0061.HEIC", "101APPLE/IMG_0061.HEIC"])
+
+    let rk = PhotoLab()
+    rk.add("100APPLE/IMG_0062.HEIC", "aaaa")
+    _ = rk.run()
+    try? fm.removeItem(at: rk.phone.appendingPathComponent("100APPLE/IMG_0062.HEIC"))   // deleted by hand
+    rk.add("101APPLE/IMG_0062.HEIC", "bbbb")    // another photo, the same key
+    let (rrk, drk, _) = rk.run(delete: true)
+    check("a photo with the key of one deleted by hand is compared, copied and kept on the iPhone",
+          drk.downloads == 1 && drk.deleted.isEmpty && rrk?.kept.count == 1
+          && Set(rk.files().compactMap { rk.text($0) }) == ["aaaa", "bbbb"])
+    let (_, drk2, _) = rk.run(delete: true)
+    check("and it is deleted the next time", drk2.deleted == ["101APPLE/IMG_0062.HEIC"])
+
+    let nd0 = PhotoLab()
+    nd0.add("100APPLE/IMG_0063.HEIC", "aaaa")
+    nd0.add("101APPLE/IMG_0063.HEIC", "bbbb")
+    let undated = UndatedDevice(nd0.device())
+    let imp0 = { PhotoImporter(settings: PhotoImportSettings(folder: nd0.photos, deleteFromDevice: true), device: undated) }
+    let rnd0 = try? blocking({ try await imp0().run() }).get()
+    check("items without a date taken get the same key and are both saved",
+          rnd0?.imported == 2 && nd0.list()?.items.allSatisfy { $0.key == "IMG_0063.HEIC|0|4" && $0.taken == nil } == true
+          && Set(nd0.files().compactMap { nd0.text($0) }) == ["aaaa", "bbbb"])
+    _ = try? blocking({ try await imp0().run() }).get()
+    check("and deleted only after comparing each", Set(undated.base.deleted) == ["100APPLE/IMG_0063.HEIC", "101APPLE/IMG_0063.HEIC"])
+
+    // The list is on the backup disk: it can't point outside the folder.
+    let ol = PhotoLab()
+    ol.add("100APPLE/IMG_0070.HEIC", "photo")
+    try? fm.createDirectory(at: ol.photos, withIntermediateDirectories: true)
+    let outside = ol.base.appendingPathComponent("outside.HEIC")
+    try? Data("photo".utf8).write(to: outside)
+    var planted = ImportedList()
+    for saved in [outside.path, "../outside.HEIC", "a/../../outside.HEIC"] {
+        planted.items.append(.init(key: "IMG_0070.HEIC|1700000000|5", name: "IMG_0070.HEIC", taken: 1_700_000_000, size: 5,
+                                   device: "FAKE-0001", saved: saved, imported: 0, run: "x", sha256: nil))
+    }
+    try? JSONEncoder().encode(planted).write(to: ImportedList.url(in: ol.photos))
+    check("entries saved outside the folder are dropped when the list is read", ol.list()?.items.isEmpty == true)
+    let (rol, dol, _) = ol.run(delete: true)
+    check("so the item counts as not imported and is copied, not deleted",
+          rol?.imported == 1 && dol.deleted.isEmpty && ol.files() == ["IMG_0070.HEIC"])
+    let victim = ol.base.appendingPathComponent("victim")
+    let victimText = #"{"items":[],"version":1}"#   // a list, so the import gets as far as writing
+    try? Data(victimText.utf8).write(to: victim)
+    let listURL = ImportedList.url(in: ol.photos)
+    try? fm.removeItem(at: listURL)
+    try? fm.createSymbolicLink(at: listURL, withDestinationURL: victim)
+    _ = ol.run()
+    let listAttrs = try? fm.attributesOfItem(atPath: listURL.path)
+    check("the list is written over a link left at its name, not through it",
+          (try? String(contentsOf: victim, encoding: .utf8)) == victimText && (listAttrs?[.type] as? FileAttributeType) == .typeRegular
+          && !(((try? fm.contentsOfDirectory(atPath: ol.photos.path)) ?? []).contains { $0.hasSuffix(".tmp") }))
 
     // by_year.
     let y = PhotoLab()

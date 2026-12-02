@@ -29,15 +29,22 @@ public struct CLI: Sendable {
         }
     }
 
-    /// How to start the command at PATH: the program itself, or through zsh
-    /// for a script (a custom command, e.g. a checkout's bin/diskdiary
-    /// before 0.8.0), so a script does not need the executable bit.
+    /// How to start the command at PATH. The app's own program runs the
+    /// engine with --cli (as the launchd agents do), so the engine gets the
+    /// app's Full Disk Access; any other path is the engine itself.
     public static func commandLine(_ path: String) -> [String] {
-        if let h = FileHandle(forReadingAtPath: path) {
-            defer { try? h.close() }
-            if let head = try? h.read(upToCount: 2), head == Data("#!".utf8) { return ["/bin/zsh", path] }
-        }
+        if Bundle.main.bundleIdentifier != nil, let me = Bundle.main.executablePath, path == me { return [path, "--cli"] }
         return [path]
+    }
+
+    /// The PATH the command runs with: TestHooks.childPath. The app self-test
+    /// (test builds only) puts stand-ins (launchctl) in front, so the command
+    /// never reaches the real launchd agents.
+    public static var childPATH: String {
+        if TestHooks.env("DISKDIARY_SELFTEST") == "1", let pre = TestHooks.env("DISKDIARY_SELFTEST_PATH") {
+            return pre + ":" + TestHooks.childPath
+        }
+        return TestHooks.childPath
     }
 
     func makeProcess(_ args: [String], config: String? = nil) -> Process {
@@ -46,12 +53,8 @@ public struct CLI: Sendable {
         p.executableURL = URL(fileURLWithPath: argv[0])
         p.arguments = Array(argv.dropFirst()) + ["--config", config ?? self.config] + args
         var env = ProcessInfo.processInfo.environment
-        env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-        // The app self-test puts stand-ins (launchctl) in front, so the
-        // command it starts never reaches the real launchd agents.
-        if env["DISKDIARY_SELFTEST"] == "1", let pre = env["DISKDIARY_SELFTEST_PATH"], !pre.isEmpty {
-            env["PATH"] = pre + ":" + env["PATH"]!
-        }
+        env["PATH"] = Self.childPATH
+        env = TestHooks.cleaned(env)
         // Started from DiskDiary.app: the command posts its notifications
         // through the app (`DiskDiary --notify`), so they show its icon.
         if Bundle.main.bundleIdentifier != nil, let me = Bundle.main.executablePath {

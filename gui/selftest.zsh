@@ -3,7 +3,7 @@
 # Usage: gui/selftest.zsh [--keep | --shots DIR]
 #   --keep        also leave every screen open in its own window (quit the app to finish)
 #   --shots DIR   save a PNG of every screen into DIR, drawn off screen
-# Build first with gui/build-app.sh. Nothing outside the temporary images and a
+# Build a test build first: DD_TESTHOOKS=1 gui/build-app.sh. Nothing outside the temporary images and a
 # temporary config is touched.
 
 emulate -R zsh
@@ -14,7 +14,13 @@ readonly APPBIN=$GUI/build/DiskDiary.app/Contents/MacOS/DiskDiary
 readonly TMP=$(mktemp -d -t diskdiary-guitest)
 readonly SRC=/Volumes/DDGuiSrc$$ DST=/Volumes/DDGuiDst$$ KEEP=/Volumes/DDGuiKeep$$
 
-[[ -x $APPBIN ]] || { print "build the app first: gui/build-app.sh"; exit 1; }
+[[ -x $APPBIN ]] || { print "build the app first: DD_TESTHOOKS=1 gui/build-app.sh"; exit 1; }
+# The self-test exists only in a test build of the app.
+if [[ $($GUI/build/DiskDiary.app/Contents/Resources/diskdiary --version 2>/dev/null) != *"test build"* ]]; then
+  print "the app in gui/build was built without test hooks, so it has no self-test."
+  print "build a test build first: DD_TESTHOOKS=1 gui/build-app.sh"
+  exit 1
+fi
 
 cleanup() {
   for v in $SRC $DST $KEEP; do hdiutil detach -force "$v" >/dev/null 2>&1; done

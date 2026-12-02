@@ -322,6 +322,9 @@ struct JobEditor: View {
                         .disabled(!isNew)
                         .frame(maxWidth: 220)
                 }
+                if isNew, !JobConfig.isValidName(job.name), let p = JobConfig(name: job.name).problems().first {
+                    Text(p).font(.caption).foregroundStyle(.orange)
+                }
                 if job.isIPhone {
                     LabeledContent("Back up") {
                         VStack(alignment: .trailing, spacing: 2) {
@@ -465,8 +468,10 @@ struct JobEditor: View {
         return picked
     }
 
+    /// Without the name while it is not a valid one ("..", "-x"): the name's error shows instead.
     private func volumeDest(_ volume: String, _ name: String) -> String {
-        URL(fileURLWithPath: volume).appendingPathComponent("diskdiary").appendingPathComponent(name).path
+        let base = URL(fileURLWithPath: volume).appendingPathComponent("diskdiary")
+        return JobConfig.isValidName(name) ? base.appendingPathComponent(name).path : base.path
     }
 
     private func uuidField(_ title: String, _ value: Binding<String>, path: String) -> some View {
@@ -747,16 +752,6 @@ struct GeneralTab: View {
                             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: model.configPath)])
                         }
                         .disabled(!FileManager.default.fileExists(atPath: model.configPath))
-                    }
-                }
-                LabeledContent("diskdiary command") {
-                    HStack {
-                        Text(model.customCLIPath.isEmpty ? "Built in" : model.customCLIPath)
-                            .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
-                        Button("Choose…") {
-                            if let p = Alerts.chooseFile(message: "Choose the diskdiary program") { model.customCLIPath = p }
-                        }
-                        if !model.customCLIPath.isEmpty { Button("Use built-in") { model.customCLIPath = "" } }
                     }
                 }
                 LabeledContent("Backups from another Mac") {

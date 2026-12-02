@@ -126,7 +126,9 @@ struct RsyncOutputView: View {
             Spacer()
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
                 .disabled(tail == nil)
-            Button("Open Whole Log") { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
+            Button("Open Whole Log") {
+                if !SafeOpen.file(path) { Alerts.show(title: "Can't open the log", text: "\(path) isn't a plain file.") }
+            }
                 .disabled(tail == nil)
         }
         .controlSize(.small)

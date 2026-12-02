@@ -23,8 +23,10 @@ public final class FolderPhotoDevice: PhotoDevice, @unchecked Sendable {
         self.root = root; self.name = name; self.udid = udid
     }
 
+    #if DD_TESTHOOKS
     /// From the environment of `DiskDiary --import-photos`, nil when not set.
     /// DISKDIARY_PHOTOS_FAKE_{NAME,UDID,ICLOUD,NODELETE,FAIL,DELAY} adjust it.
+    /// Test builds only (see TestHooks).
     public static func fromEnvironment(_ env: [String: String] = ProcessInfo.processInfo.environment) -> FolderPhotoDevice? {
         guard let p = env["DISKDIARY_PHOTOS_FAKE_DEVICE"], !p.isEmpty else { return nil }
         let d = FolderPhotoDevice(root: URL(fileURLWithPath: p),
@@ -36,6 +38,7 @@ public final class FolderPhotoDevice: PhotoDevice, @unchecked Sendable {
         d.delay = Double(env["DISKDIARY_PHOTOS_FAKE_DELAY"] ?? "") ?? 0
         return d
     }
+    #endif
 
     public func items() async throws -> [PhotoItem] {
         let fm = FileManager.default

@@ -73,9 +73,12 @@ final class AppModel {
 
     private let defaults = UserDefaults.standard
 
-    /// Custom CLI path; empty means the copy inside the app bundle.
-    var customCLIPath: String {
-        didSet { defaults.set(customCLIPath, forKey: "cliPath"); refreshSoon() }
+    /// A preference as saved by the app. Not UserDefaults.standard's own
+    /// lookup: that also reads the launch arguments (`-configPath X`), which
+    /// any program can pass when it opens the app.
+    private static func saved(_ key: String) -> Any? {
+        let domain = Bundle.main.bundleIdentifier ?? ProcessInfo.processInfo.processName
+        return UserDefaults.standard.persistentDomain(forName: domain)?[key]
     }
 
     /// Custom config path; empty means ~/.config/diskdiary/config.
@@ -92,11 +95,23 @@ final class AppModel {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/diskdiary/config").path
     }
 
-    var bundledCLIPath: String? {
-        return Bundle.main.url(forResource: "diskdiary", withExtension: nil)?.path
+    /// The program the app starts the engine with: inside the app, the app
+    /// itself (CLI adds --cli; the engine is part of it), so the engine
+    /// has the app's Full Disk Access; a build run in place (swift run) uses
+    /// the diskdiary-cli built next to it. Never a path from the preferences.
+    static let enginePath: String = {
+        let me = Bundle.main.executablePath ?? CommandLine.arguments[0]
+        if Bundle.main.bundleIdentifier != nil { return me }
+        return URL(fileURLWithPath: me).deletingLastPathComponent().appendingPathComponent("diskdiary-cli").path
+    }()
+
+    /// The engine is there: inside the app it is the app itself (--cli runs
+    /// it in this program, not a separate file); else diskdiary-cli.
+    static var engineFound: Bool {
+        Bundle.main.bundleIdentifier != nil || FileManager.default.isExecutableFile(atPath: enginePath)
     }
 
-    var cliPath: String { customCLIPath.isEmpty ? (bundledCLIPath ?? "") : customCLIPath }
+    var cliPath: String { Self.enginePath }
     var configPath: String { customConfigPath.isEmpty ? Self.defaultConfigPath : customConfigPath }
     var cli: CLI { CLI(executable: cliPath, config: configPath) }
 
@@ -126,10 +141,14 @@ final class AppModel {
     }
 
     init() {
-        customCLIPath = defaults.string(forKey: "cliPath") ?? ""
+        #if DD_TESTHOOKS
+        // The self-test starts the app with -configPath.
         customConfigPath = defaults.string(forKey: "configPath") ?? ""
-        lastKnown = defaults.dictionary(forKey: "lastKnownSnapshot") as? [String: Int] ?? [:]
-        showInDock = defaults.bool(forKey: "showInDock")
+        #else
+        customConfigPath = Self.saved("configPath") as? String ?? ""
+        #endif
+        lastKnown = Self.saved("lastKnownSnapshot") as? [String: Int] ?? [:]
+        showInDock = Self.saved("showInDock") as? Bool ?? false
     }
 
     func start() {
@@ -163,9 +182,10 @@ final class AppModel {
                 if active || Date().timeIntervalSince(m.lastRefresh) >= 30 { await m.refresh() }
             }
         }
-        if SelfTest.active { SelfTest.run() } else {
-            Task { await refresh(); await offerFoundBackups() }
-        }
+        #if DD_TESTHOOKS
+        if SelfTest.active { SelfTest.run(); return }
+        #endif
+        Task { await refresh(); await offerFoundBackups() }
     }
 
     // MARK: status
@@ -211,8 +231,8 @@ final class AppModel {
         refreshing = true
         defer { refreshing = false }
         lastRefresh = Date()
-        guard !cliPath.isEmpty, FileManager.default.fileExists(atPath: cliPath) else {
-            loadError = "The diskdiary command was not found\(cliPath.isEmpty ? "" : " at \(cliPath)"). Choose it in Settings → General."
+        guard Self.engineFound else {
+            loadError = "The diskdiary command is missing from DiskDiary. Install the app again."
             status = nil
             return
         }
@@ -271,7 +291,7 @@ final class AppModel {
         runs[job] = RunState()
         // One main-actor hop per chunk read, not per line: rsync prints a
         // line for every file, thousands per second with small files.
-        let p = cli.start(["run", "--progress"] + (acceptShrink ? ["--accept-shrink"] : []) + (eject ? ["--eject"] : []) + [job], onLines: { lines in
+        let p = cli.start(["run", "--progress"] + (acceptShrink ? ["--accept-shrink"] : []) + (eject ? ["--eject"] : []) + ["--", job], onLines: { lines in
             Task { @MainActor in AppModel.shared.handle(lines: lines, job: job) }
         }, onExit: { result in
             Task { @MainActor in AppModel.shared.finished(job: job, result: result) }
@@ -314,7 +334,7 @@ final class AppModel {
         guard runs[job] == nil else { return }
         lastErrors[job] = nil
         runs[job] = RunState(verifying: true)
-        let p = cli.start(["verify", "--full", "--progress", job], onLines: { lines in
+        let p = cli.start(["verify", "--full", "--progress", "--", job], onLines: { lines in
             Task { @MainActor in AppModel.shared.handle(lines: lines, job: job) }
         }, onExit: { result in
             Task { @MainActor in AppModel.shared.finished(job: job, result: result) }
@@ -524,16 +544,44 @@ final class AppModel {
             if !r.ok { Alerts.show(title: "Couldn't reinstall the agent", text: r.message) }
         case "resume": _ = await cli.run(["resume"])
         case "verify":
-            if p.fix.contains("--full") && !p.fix.contains("--snapshot-only") { verifyWholeBackup(p.job) }
-            else if p.fix.hasPrefix("diskdiary ") {
-                // A sample or snapshot check: short enough to run without progress.
-                _ = await cli.run(p.fix.split(separator: " ").dropFirst().map(String.init))
+            // Only a check doctor is known to suggest is run; anything else stays text.
+            guard let args = Self.verifyArgs(fix: p.fix, job: p.job) else {
+                Alerts.show(title: "Run this check in Terminal", text: p.fix)
+                break
             }
+            if args.contains("--full") && !args.contains("--snapshot-only") { verifyWholeBackup(p.job) }
+            // A sample or snapshot check: short enough to run without progress.
+            else { _ = await cli.run(args) }
         case "full_disk_access": FullDiskAccessNote.openSettings()
-        case "open_config": NSWorkspace.shared.open(URL(fileURLWithPath: configPath))
+        case "open_config":
+            // Through a symlinked config (dotfiles) to the real file, and only a plain file.
+            let real = URL(fileURLWithPath: configPath).resolvingSymlinksInPath().path
+            if !SafeOpen.file(real) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: configPath)]) }
         default: SettingsWindow.show()
         }
         await refresh()
+    }
+
+    /// The arguments of a check doctor suggests for JOB ("diskdiary verify
+    /// [--snapshot-only] [--full | --sample N%] JOB [SNAPSHOT]"), nil for any
+    /// other text: the fix comes from state on the backup disk.
+    static func verifyArgs(fix: String, job: String) -> [String]? {
+        let prefix = "diskdiary verify "
+        guard fix.hasPrefix(prefix), !job.isEmpty else { return nil }
+        var rest = Substring(fix.dropFirst(prefix.count))
+        var opts: [String] = []
+        while true {
+            if rest.hasPrefix("--snapshot-only ") { opts.append("--snapshot-only"); rest = rest.dropFirst(16) }
+            else if rest.hasPrefix("--full ") { opts.append("--full"); rest = rest.dropFirst(7) }
+            else if let m = rest.prefixMatch(of: #/--sample ([0-9]{1,3})% /#) { opts += ["--sample", "\(m.1)%"]; rest = rest[m.range.upperBound...] }
+            else { break }
+        }
+        if rest == job { return ["verify"] + opts + ["--", job] }
+        // A snapshot after the job: YYYY-MM-DD_HHMMSS.
+        guard rest.hasPrefix(job + " "), opts.contains("--snapshot-only") else { return nil }
+        let snap = rest.dropFirst(job.count + 1)
+        guard snap.wholeMatch(of: #/[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}/#) != nil else { return nil }
+        return ["verify"] + opts + ["--", job, String(snap)]
     }
 
     /// Copy SNAPSHOT of an iPhone job back to where Finder keeps its backups,
@@ -576,7 +624,7 @@ final class AppModel {
     /// Copy PATH out of SNAPSHOT: next to the original (TO nil), into the
     /// folder TO, or over the original (OVERWRITE). Returns where it went.
     func restore(_ job: String, snapshot: String, path: String, to: String? = nil, overwrite: Bool = false) async -> Result<String, AppError> {
-        let r = await cli.run(["restore"] + (overwrite ? ["--overwrite"] : []) + [job, snapshot, path] + (to.map { [$0] } ?? []))
+        let r = await cli.run(["restore"] + (overwrite ? ["--overwrite"] : []) + ["--", job, snapshot, path] + (to.map { [$0] } ?? []))
         guard r.ok else { return .failure(AppError(r.message)) }
         return .success(restoredTarget(r.stdout) ?? to ?? path)
     }
@@ -658,7 +706,7 @@ final class AppModel {
     private func updateAgentsIfNeeded(_ s: StatusReport) async {
         guard !agentsChecked, !SelfTest.active else { return }
         agentsChecked = true
-        guard customCLIPath.isEmpty, customConfigPath.isEmpty,
+        guard customConfigPath.isEmpty,
               s.agents.auto || s.agents.keepalive,
               Self.isInstalledCopy,
               let exe = Bundle.main.executablePath else { return }
@@ -672,7 +720,7 @@ final class AppModel {
         // A keepalive started by an older version goes on running its code
         // (for days) until it is restarted: restart it once after an update.
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
-        if isOn(.keepalive, in: s), !build.isEmpty, defaults.string(forKey: "keepaliveRestartedForBuild") != build {
+        if isOn(.keepalive, in: s), !build.isEmpty, Self.saved("keepaliveRestartedForBuild") as? String != build {
             defaults.set(build, forKey: "keepaliveRestartedForBuild")
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
@@ -728,15 +776,12 @@ final class AppModel {
     func openLogs(job: String? = nil) {
         let dir = status?.logDir ?? FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Logs/diskdiary").path
-        var url = URL(fileURLWithPath: dir)
-        if let job, FileManager.default.fileExists(atPath: url.appendingPathComponent("\(job).log").path) {
-            url = url.appendingPathComponent("\(job).log")
-        }
-        guard FileManager.default.fileExists(atPath: url.path) else {
+        if let job, SafeOpen.file(URL(fileURLWithPath: dir).appendingPathComponent("\(job).log").path) { return }
+        guard FileManager.default.fileExists(atPath: dir) else {
             Alerts.show(title: "No logs yet", text: "Logs appear in \(dir) after the first backup.")
             return
         }
-        NSWorkspace.shared.open(url)
+        SafeOpen.folder(dir)
     }
 
     // MARK: backups brought from another Mac
@@ -747,7 +792,7 @@ final class AppModel {
 
     /// Backups the user said no to; not offered again unless asked for.
     private var declinedBackups: Set<String> {
-        get { Set(defaults.stringArray(forKey: "declinedBackups") ?? []) }
+        get { Set(Self.saved("declinedBackups") as? [String] ?? []) }
         set { defaults.set(Array(newValue).sorted(), forKey: "declinedBackups") }
     }
 
@@ -756,7 +801,7 @@ final class AppModel {
     /// EXPLICIT: asked for from Settings, so report when nothing is found
     /// and offer backups declined before too.
     func offerFoundBackups(on volume: String? = nil, explicit: Bool = false) async {
-        guard !cliPath.isEmpty, FileManager.default.fileExists(atPath: cliPath) else { return }
+        guard Self.engineFound else { return }
         if lookingForBackups {
             if let volume, !explicit { pendingBackupVolumes.append(volume) }
             return
@@ -776,7 +821,12 @@ final class AppModel {
             return
         }
         let declined = declinedBackups
-        let found = report.backups.filter { $0.status == "new" && (explicit || !declined.contains($0.path)) }
+        // A name or path with control characters is not offered (the engine refuses them too).
+        func plain(_ s: String) -> Bool { !s.unicodeScalars.contains { $0.properties.generalCategory == .control } }
+        let found = report.backups.filter {
+            $0.status == "new" && (explicit || !declined.contains($0.path)) && plain($0.job) && plain($0.path) && plain($0.source)
+                && $0.path.hasPrefix("/")   // adopt takes no "--": never an argument that looks like an option
+        }
         guard !found.isEmpty else {
             if explicit {
                 Alerts.show(title: "No new backups found",
@@ -789,9 +839,12 @@ final class AppModel {
         let title = found.count == 1
             ? "Found an existing DiskDiary backup on this disk. Set it up on this Mac?"
             : "Found \(found.count) existing DiskDiary backups. Set them up on this Mac?"
+        // The settings come from the disk, which anyone may have prepared: say
+        // what each backup would copy, and where to.
         let lines = found.map { b in
-            "\(b.job): \(b.snapshots) snapshot(s) in \(b.path)"
-                + (b.sourceAvailable ? "" : "\nIts source \(b.source) isn't connected; you can change it in Settings.")
+            "\(b.job): \(b.snapshots) snapshot(s)\nBacks up: \(b.source)\nTo: \(b.path)"
+                + (b.sourceAvailable ? "" : "\nThis folder isn't connected; you can change it in Settings.")
+                + (Self.sensitiveSource(b.source).map { "\nWarning: this backs up \($0). Set it up only if you made this backup." } ?? "")
         }
         let text = lines.joined(separator: "\n\n")
             + "\n\nThe settings saved on the disk are added to your configuration, and new backups continue from the latest snapshot. Nothing on the disk changes."
@@ -808,6 +861,18 @@ final class AppModel {
                           ok: "Turn On") {
             await install(.auto)
         }
+    }
+
+    /// What SOURCE is when copying it to someone's disk would expose a lot:
+    /// the startup disk, the home folder, or folders macOS protects. Nil otherwise.
+    static func sensitiveSource(_ source: String) -> String? {
+        var s = URL(fileURLWithPath: (source as NSString).expandingTildeInPath).standardizedFileURL.resolvingSymlinksInPath().path
+        if s == "/System/Volumes/Data" { s = "/" }
+        let home = URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath().path
+        if s == "/" { return "the whole startup disk" }
+        if s == home { return "your whole home folder" }
+        if FullDiskAccess.reason(source: s) != nil { return "folders macOS protects (such as Mail, Messages or Photos)" }
+        return nil
     }
 
     // MARK: config file
@@ -884,6 +949,34 @@ final class AppModel {
 
 // MARK: - AppKit helpers
 
+/// Opens what is on a backup disk or in the log folder only when it is what
+/// it looks like: a link or a folder named like a snapshot could be an app,
+/// which NSWorkspace.open would launch.
+@MainActor
+enum SafeOpen {
+    private static func type(_ path: String) -> mode_t? {
+        var st = stat()
+        return lstat(path, &st) == 0 ? st.st_mode & S_IFMT : nil
+    }
+
+    /// Show a plain folder in a Finder window; false (with an alert) otherwise.
+    @discardableResult
+    static func folder(_ path: String) -> Bool {
+        guard type(path) == S_IFDIR, NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: path) else {
+            Alerts.show(title: "Can't open \((path as NSString).lastPathComponent)", text: "\(path) isn't a plain folder.")
+            return false
+        }
+        return true
+    }
+
+    /// Open a plain file with its app; false when PATH is not one.
+    @discardableResult
+    static func file(_ path: String) -> Bool {
+        guard type(path) == S_IFREG else { return false }
+        return NSWorkspace.shared.open(URL(fileURLWithPath: path))
+    }
+}
+
 @MainActor
 enum Alerts {
     static func confirm(title: String, text: String, ok: String) -> Bool {
@@ -918,16 +1011,6 @@ enum Alerts {
         if let start, !start.isEmpty {
             p.directoryURL = URL(fileURLWithPath: Paths.existingAncestor(start))
         }
-        return p.runModal() == .OK ? p.url?.path : nil
-    }
-
-    static func chooseFile(message: String) -> String? {
-        NSApp.activate()
-        let p = NSOpenPanel()
-        p.canChooseFiles = true
-        p.canChooseDirectories = false
-        p.message = message
-        p.prompt = "Choose"
         return p.runModal() == .OK ? p.url?.path : nil
     }
 }

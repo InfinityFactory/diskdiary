@@ -137,7 +137,8 @@ check("tail keeps the last lines", RsyncLog.tail(path: rlPath, lines: 3)?.lines 
 try? FileManager.default.removeItem(atPath: rlPath)
 check("no file, no tail", RsyncLog.tail(path: rlPath) == nil)
 
-check("name validation", JobConfig.isValidName("my-job_1.x") && !JobConfig.isValidName("bad name") && !JobConfig.isValidName("é"))
+check("name validation", JobConfig.isValidName("my-job_1.x") && !JobConfig.isValidName("bad name") && !JobConfig.isValidName("é")
+      && !JobConfig.isValidName("..") && !JobConfig.isValidName(".x") && !JobConfig.isValidName("-x") && !JobConfig.isValidName(""))
 check("age wording", humanAge(seconds: 7200) == "2 h ago" && humanAge(seconds: 86400) == "1 day ago")
 check("snapshot dates", SnapshotName.date("2026-11-12_101533") != nil && SnapshotName.date("latest") == nil)
 

@@ -61,4 +61,24 @@ public func engineChecks(_ check: (String, Bool) -> Void) {
     check("history columns pad and cut like zsh", padRight("ok", 4) == "ok  " && padRight("skipped!x", 8) == "skipped!")
     check("numbers as awk reads them", awkNumber("12") == 12 && awkNumber(" 7x") == 7 && awkNumber("x") == 0 && awkNumber("-3.5") == -3.5)
     check("positive numbers (<1->)", isPositiveNumber("1") && isPositiveNumber("007") && !isPositiveNumber("0") && !isPositiveNumber("") && !isPositiveNumber("-1"))
+    check("lock holders: diskdiary, also run inside the app",
+          isDiskdiaryCommand("/opt/homebrew/bin/diskdiary run main") && isDiskdiaryCommand("diskdiary")
+          && isDiskdiaryCommand("/Applications/DiskDiary.app/Contents/MacOS/DiskDiary --cli --config /c auto")
+          && !isDiskdiaryCommand("/Applications/DiskDiary.app/Contents/MacOS/DiskDiary")
+          && !isDiskdiaryCommand("vim notes-about-diskdiary.txt")
+          && !isDiskdiaryCommand("/Applications/X.app/Contents/MacOS/X /tmp/a --cli"))
+    // The config still holds the photo import "p" with folder /f.
+    let appRun = ["/Applications/DiskDiary.app/Contents/MacOS/DiskDiary", "--cli", "--config", "/c"]
+    check("lock holders: a run inside the app holds its job's lock, a keepalive none",
+          load("[photos p]\nfolder = /f") == nil
+          && lockCommandFits(appRun + ["run", "p"], "/f", ".diskdiary.lock")
+          && lockCommandFits(appRun + ["auto"], "/f", ".diskdiary.lock")
+          && lockCommandFits(["/opt/homebrew/bin/diskdiary", "run", "--", "p"], "/f", ".diskdiary.lock")
+          && !lockCommandFits(appRun + ["run", "p"], "/other", ".diskdiary.lock")
+          && !lockCommandFits(appRun + ["keepalive"], "/f", ".diskdiary.lock")
+          && !lockCommandFits(["/Applications/DiskDiary.app/Contents/MacOS/DiskDiary"], "/f", ".diskdiary.lock"))
+    let systemDirs = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+    check("system programs: fixed paths in the system's folders that exist", SYSTEM_PROGRAMS.allSatisfy { name, path in
+        systemDirs.contains(dirname(path)) && path.hasSuffix("/" + name) && isExecutableFile(path)
+    })
 }

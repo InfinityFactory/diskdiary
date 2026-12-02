@@ -127,7 +127,7 @@ struct SnapshotsView: View {
     }
 
     private func open(_ j: ListReport.JobSnapshots, _ name: String) {
-        NSWorkspace.shared.open(URL(fileURLWithPath: j.dest).appendingPathComponent(name))
+        SafeOpen.folder(URL(fileURLWithPath: j.dest).appendingPathComponent(name).path)
     }
 
     private static let display: DateFormatter = {

@@ -1,4 +1,5 @@
 import Darwin
+import DiskdiaryCore
 import Foundation
 
 // A check reads files to prove the backup can be restored. Against the
@@ -115,7 +116,7 @@ private func verifyChunkSnapshot(_ cf: String, _ snap: String, _ vstate: String,
         close(p1[1])
         if let b = spawn(["tr", "\\n", "\\0"], stdin: .fd(p1[0]), stdout: .fd(p2[1]), background: true) { pids.append(b) }
         close(p1[0]); close(p2[1])
-        if let x = spawn(["xargs", "-0", "cat", "--"], stdin: .fd(p2[0]), stdout: .null,
+        if let x = spawn(["xargs", "-0", "/bin/cat", "--"], stdin: .fd(p2[0]), stdout: .null,
                          stderr: .file(errf, append: false), cwd: snap, background: true) {
             RSYNC_PID = x
             waitChild(x)
@@ -132,6 +133,36 @@ private func verifyChunkSnapshot(_ cf: String, _ snap: String, _ vstate: String,
         verifyProblem(vstate, "unreadable", p, "cannot read it on the backup disk: \(afterLastColon(line))")
     }
     removeFile(errf)
+}
+
+/// True when a "SIZE PATH" line names a file inside the snapshot: PATH is
+/// relative, has no . or .. part and no control characters.
+private func safeListLine(_ line: Substring) -> Bool {
+    guard let sp = line.firstIndex(of: " ") else { return false }
+    let size = line[..<sp], path = line[line.index(after: sp)...]
+    guard !size.isEmpty, size.allSatisfy({ $0.isASCII && $0.isNumber }), !path.isEmpty, !path.hasPrefix("/") else { return false }
+    if path.unicodeScalars.contains(where: { $0.value < 0x20 || ($0.value >= 0x7f && $0.value < 0xa0) }) { return false }
+    return !path.split(separator: "/", omittingEmptySubsequences: false).contains { $0 == ".." || $0 == "." || $0.isEmpty }
+}
+
+/// True when a saved check state can be resumed. It is on the backup disk,
+/// where someone else may have written it: every name its lists give to
+/// cat and rsync must stay inside the snapshot. Checking the lists
+/// themselves also catches a state this Mac made and someone changed later.
+private func verifyStateSafe(_ vstate: String) -> Bool {
+    guard let names = listDir("\(vstate)/chunks"), (readText("\(vstate)/chunks/count") ?? "").chompingNewlines.isDigits else { return false }
+    var files = ["\(vstate)/list"]
+    for n in names where n != "count" {
+        guard n.count == 6, n.isDigits else { return false }
+        files.append("\(vstate)/chunks/\(n)")
+    }
+    for f in files {
+        guard let d = readData(f) else { return false }
+        let text = String(decoding: d, as: UTF8.self)
+        guard text.isEmpty || text.hasSuffix("\n") else { return false }
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false).dropLast() where !safeListLine(line) { return false }
+    }
+    return true
 }
 
 /// IFS=$'\t' read -r kind p detail: tab is IFS white space, so runs of
@@ -160,11 +191,13 @@ func runVerify(_ job: String, _ depth: String, _ mode: String, _ snapshot: Strin
     guard markerMatches(dest, job) else { warn("\(job): \(dest) is not this job's backup"); return 2 }
     let snaps = snapshots(dest)
     guard !snaps.isEmpty else { warn("\(job): no snapshots to check yet"); return 2 }
+    // A real folder, never a link: a "snapshot" linked to a folder elsewhere
+    // would be read and listed into the check's state on the disk.
     if snapname.isEmpty || snapname == "latest" {
         snapname = readLink("\(dest)/latest") ?? ""
-        if snapname.isEmpty || !isDir("\(dest)/\(snapname)") { snapname = snaps.last! }
+        if !isSnapshotName(snapname) || !isPlainDir("\(dest)/\(snapname)") { snapname = snaps.last! }
     }
-    guard isDir("\(dest)/\(snapname)") && isSnapshotName(snapname) else { warn("\(job): no snapshot \(snapname)"); return 2 }
+    guard isSnapshotName(snapname) && isPlainDir("\(dest)/\(snapname)") else { warn("\(job): no snapshot \(snapname)"); return 2 }
     let snap = "\(dest)/\(snapname)"
     var vflags = "-rltcn"
     if vmode == "source" && isIphone(job) {
@@ -198,10 +231,15 @@ func runVerify(_ job: String, _ depth: String, _ mode: String, _ snapshot: Strin
     }
     // Resume a stopped check with the same settings; otherwise start over.
     var c = VerifyCounts(), next = 1, resumed = false
-    if isFile("\(vstate)/params"), (readText("\(vstate)/params") ?? "").chompingNewlines == params, isFile("\(vstate)/acc") {
+    var resumable = isFile("\(vstate)/params") && (readText("\(vstate)/params") ?? "").chompingNewlines == params && isFile("\(vstate)/acc")
+    if resumable && !verifyStateSafe(vstate) {
+        jobLog(job, "check: the saved state names files outside the snapshot; starting over")
+        resumable = false
+    }
+    if resumable {
         let acc = (readText("\(vstate)/acc") ?? "").split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\n" }).map { Int($0) ?? 0 }
         func at(_ i: Int) -> Int { i < acc.count ? acc[i] : 0 }
-        next = at(0)
+        next = max(1, at(0))
         c = VerifyCounts(files: at(1), bytes: at(2), changed: at(3), corrupted: at(4), unreadable: at(5))
         resumed = true
     } else {
@@ -214,7 +252,7 @@ func runVerify(_ job: String, _ depth: String, _ mode: String, _ snapshot: Strin
         _ = writeText("\(vstate)/problems", "")
         // "SIZE PATH" of every file (names with a newline are left out).
         pipeline([stage(["find", ".", "-type", "f", "-print0"]),
-                  stage(["xargs", "-0", "stat", "-f", "%z %N"], stderr: .null),
+                  stage(["xargs", "-0", "/usr/bin/stat", "-f", "%z %N"], stderr: .null),
                   stage(["sed", "s|^\\([0-9]*\\) \\./|\\1 |"])],
                  stdout: .file("\(vstate)/all", append: false), cwd: snap)
         if depth.hasPrefix("sample:") {
@@ -230,8 +268,8 @@ func runVerify(_ job: String, _ depth: String, _ mode: String, _ snapshot: Strin
         }
         removeFile("\(vstate)/all")
         // Chunks of at most 500 files or 1 GB, so a stop loses little and
-        // progress moves. (DISKDIARY_VERIFY_CHUNK: files per chunk, for tests.)
-        runCommand(["awk", "-v", "d=\(vstate)/chunks", "-v", "max=\(envNonEmpty("DISKDIARY_VERIFY_CHUNK") ?? "500")", """
+        // progress moves. (DISKDIARY_VERIFY_CHUNK: files per chunk, in test builds.)
+        runCommand(["awk", "-v", "d=\(vstate)/chunks", "-v", "max=\(TestHooks.env("DISKDIARY_VERIFY_CHUNK") ?? "500")", """
 
                   { if (!c || n >= max || b >= 1e9) { if (c) close(f); c++; f = sprintf("%s/%06d", d, c); n = 0; b = 0 }
                     print > f; n++; b += $1 }
@@ -305,7 +343,7 @@ func runVerify(_ job: String, _ depth: String, _ mode: String, _ snapshot: Strin
     jobLog(job, "check: \(summary)")
     for line in problems.prefix(50) {
         let (kind, p, detail) = splitProblem(line)
-        info("  \(kind): \(p) (\(detail))")
+        info(printable("  \(kind): \(p) (\(detail))"))
         jobLog(job, "  \(kind): \(p) (\(detail))")
     }
     if bad > 0 { notify("DiskDiary: \(job)", "The check found \(bad) damaged or unreadable file(s). See the log.") }

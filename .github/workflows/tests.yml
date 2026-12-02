@@ -18,6 +18,6 @@ jobs:
       - name: Build the Swift engine
         run: zsh tests/stage-engine.zsh
       - name: Core checks
-        run: cd gui && swift build -c release --product core-checks && "$(swift build -c release --show-bin-path)/core-checks"
+        run: cd gui && swift build -c release -Xswiftc -DDD_TESTHOOKS --product core-checks && "$(swift build -c release --show-bin-path)/core-checks"
       - name: Run tests
         run: DD=$PWD/gui/.build/engine/diskdiary zsh tests/run-tests.zsh

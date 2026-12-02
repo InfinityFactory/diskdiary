@@ -1,10 +1,11 @@
 import AppKit
 import DiskdiaryCore
+import DiskdiaryEngine
 import SwiftUI
 import UserNotifications
 
-/// Entry point. `DiskDiary --cli ARGS...` runs the bundled `diskdiary`
-/// command instead of the app: the launchd agents start backups this way,
+/// Entry point. `DiskDiary --cli ARGS...` runs the diskdiary command inside
+/// the app instead of the app: the launchd agents start backups this way,
 /// so macOS checks DiskDiary's Full Disk Access rather than the command's own.
 /// `--notify` posts a notification and `--import-photos JOB` imports from
 /// an iPhone (see PhotoImportRunner).
@@ -19,37 +20,24 @@ enum Launcher {
     }
 }
 
-nonisolated(unsafe) private var cliChild: pid_t = 0
-
+/// `DiskDiary --cli ARGS...`: the diskdiary command, run inside this
+/// process. Not the copy in Contents/Resources (that one is for Terminal):
+/// a file in the bundle can be replaced, and whatever ran from it would get
+/// the app's Full Disk Access.
 enum CLIRunner {
     static func run(_ args: [String]) -> Never {
-        guard let script = Bundle.main.url(forResource: "diskdiary", withExtension: nil)?.path else {
-            FileHandle.standardError.write(Data("DiskDiary: the diskdiary command is missing from the app\n".utf8))
-            exit(1)
-        }
-        // launchd stops the agent with SIGTERM: pass it on so the backup
-        // stops cleanly (and resumes next time).
-        for sig in [SIGTERM, SIGINT, SIGHUP] {
-            signal(sig) { s in if cliChild > 0 { kill(cliChild, s) } }
-        }
         // The command posts its notifications through this app, so they
         // show DiskDiary's icon (see Notifier).
         if let me = Bundle.main.executablePath { setenv("DISKDIARY_APP", me, 1) }
-        // The bundled command is a program of its own (the Swift engine).
-        let argv = CLI.commandLine(script) + args
-        var cargs = argv.map { strdup($0) } + [nil]
-        defer { cargs.forEach { free($0) } }
-        var pid: pid_t = 0
-        let rc = posix_spawn(&pid, argv[0], nil, nil, &cargs, environ)
-        guard rc == 0 else {
-            FileHandle.standardError.write(Data("DiskDiary: cannot start diskdiary (\(String(cString: strerror(rc))))\n".utf8))
-            exit(1)
+        // Whatever PATH launchd was given (launchctl setenv), the programs
+        // the command starts are the system's first.
+        setenv("PATH", CLI.childPATH, 1)
+        if !TestHooks.enabled {
+            for k in ProcessInfo.processInfo.environment.keys where TestHooks.isTestVariable(k) { unsetenv(k) }
         }
-        cliChild = pid
-        var status: Int32 = 0
-        while waitpid(pid, &status, 0) == -1 && errno == EINTR {}
-        let code = status & 0x7f == 0 ? (status >> 8) & 0xff : 128 + (status & 0x7f)
-        exit(code)
+        // The engine handles SIGTERM itself: launchd stops the agent with
+        // it, and the backup stops cleanly (and resumes next time).
+        Engine.main(["diskdiary"] + args)
     }
 }
 
@@ -195,7 +183,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated {
             let m = AppModel.shared
+            #if DD_TESTHOOKS
             SelfTest.refuseUnlessSandboxed(configPath: m.configPath)
+            #endif
             m.start()
             // Notifications come from `DiskDiary --notify`; asking here
             // shows macOS's permission prompt while the user is at the Mac,

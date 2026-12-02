@@ -87,6 +87,8 @@ struct IPhoneJobSheet: View {
         .task { name = uniqueName("iphone", existing: existing); await load() }
         .onChange(of: mode) { _, _ in pickFirst() }
         .onChange(of: name) { old, new in
+            if !JobConfig.isValidName(new) { error = JobConfig(name: new).problems().first }
+            else if !JobConfig.isValidName(old) { error = nil }
             guard let v = pickedVolume, dest == volumeDest(v, old) else { return }
             dest = volumeDest(v, new)
         }
@@ -173,8 +175,10 @@ struct IPhoneJobSheet: View {
         return picked
     }
 
+    /// Without the name while it is not a valid one ("..", "-x"): the name's error shows instead.
     private func volumeDest(_ volume: String, _ name: String) -> String {
-        URL(fileURLWithPath: volume).appendingPathComponent("diskdiary").appendingPathComponent(name).path
+        let base = URL(fileURLWithPath: volume).appendingPathComponent("diskdiary")
+        return JobConfig.isValidName(name) ? base.appendingPathComponent(name).path : base.path
     }
 }
 

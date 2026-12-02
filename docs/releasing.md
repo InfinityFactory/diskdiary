@@ -10,7 +10,8 @@ tag already points to another commit. The app also shows a build number
    app and the `diskdiary` command take their version from there). Move
    the `CHANGELOG.md` entry from "unreleased" to today's date.
 2. Run the tests: `tests/run-tests.zsh` (it builds the command first) and
-   `gui/selftest.zsh`.
+   `gui/selftest.zsh` (after `DD_TESTHOOKS=1 gui/build-app.sh`: the self-test
+   needs a test build; the release in step 3 is built without the flag).
 3. Commit, then build the release files with `gui/make-release.sh`. It
    writes, in `gui/build`:
    - `diskdiary-VERSION.zip`, the app, and its `.sha256` file;

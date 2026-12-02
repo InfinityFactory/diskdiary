@@ -9,7 +9,7 @@ func readData(_ p: String) -> Data? { FileManager.default.contents(atPath: p) }
 
 /// cat >> FILE
 func appendData(_ p: String, _ d: Data) {
-    let fd = open(p, O_WRONLY | O_CREAT | O_APPEND, 0o644)
+    let fd = open(p, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW, 0o644)
     guard fd >= 0 else { return }
     defer { close(fd) }
     writeDataFD(fd, d)
@@ -87,16 +87,20 @@ func staysOnVolume(_ job: String, _ src: String, _ opts: [String]) -> Bool {
 
 /// Items that apps marked "do not back up" (the flag Time Machine honours),
 /// as rsync patterns anchored at the top of SRC. Found with Spotlight, so
-/// nothing is found on a source that is not indexed.
-func backupExcludedPatterns(_ src: String) -> [String] {
+/// nothing is found on a source that is not indexed. SKIPPED: how many were
+/// left out because their path holds a line break.
+func backupExcludedPatterns(_ src: String) -> (patterns: [String], skipped: Int) {
     let base = src.hasSuffix("/") ? String(src.dropLast()) : src
-    // -0: paths end in NUL, so a name with a newline cannot add a pattern.
+    // -0: paths end in NUL, so they are split right.
     let found = String(decoding: captureData(["mdfind", "-0", "-onlyin", src, "com_apple_backup_excludeItem = 'com.apple.backupd'"],
                                             stderr: .null).out, as: UTF8.self)
     let lines = found.split(separator: "\0", omittingEmptySubsequences: true).map(String.init)
-    var out: [String] = []
+    var out: [String] = [], skipped = 0
     for p in lines {
         guard p.hasPrefix(base + "/"), p.count > base.count + 1 else { continue }
+        // Each pattern is one line of the exclude file: a name with a line
+        // break would add a line, a rule of its own. Such an item is backed up.
+        if p.unicodeScalars.contains(where: { $0 == "\n" || $0 == "\r" }) { skipped += 1; continue }
         var rel = ""
         for c in p.dropFirst(base.count) {
             if "[]*?".contains(c) { rel.append("\\") }
@@ -105,7 +109,7 @@ func backupExcludedPatterns(_ src: String) -> [String] {
         if isDir(p) && !isSymlink(p) { rel += "/" }
         out.append(rel)
     }
-    return out
+    return (out, skipped)
 }
 
 /// "FILES NEW_BYTES" from an rsync --log-file with --stats: the number of
@@ -155,6 +159,20 @@ func saveCounts(_ dest: String, _ snap: String, _ files: Int, _ bytes: Int, _ se
     keep.append("\(snap) \(files) \(bytes) \(settings) \(free)" + (clone ? " clone" : ""))
     keep = keep.filter { !$0.isEmpty }
     if !(writeText(f + ".tmp", keep.joined(separator: "\n") + "\n") && movePath(f + ".tmp", f)) { removeFile(f + ".tmp") }
+}
+
+/// True when .inprogress (TMP) is still a real folder (or, with ABSENTOK,
+/// not there at all). rsync writes into it with --delete and an APFS clone
+/// writes into it by path, so this is checked right before every rsync run
+/// and right before and after a clone: someone who can write to the backup
+/// disk may have put a link there meanwhile. A link is removed (never what
+/// it points to) and logged. A narrow race remains between this check and
+/// rsync or the clone opening the folder.
+func inprogressStillPlain(_ job: String, _ tmp: String, absentOK: Bool = false) -> Bool {
+    if isPlainDir(tmp) || (absentOK && !existsOrLink(tmp)) { return true }
+    jobLog(job, "\(INPROGRESS) is no longer a folder (\(isSymlink(tmp) ? "a link was put there" : "it was replaced or removed") during the backup); it was not used")
+    if existsOrLink(tmp) { removeFile(tmp) }   // a link or a file: not a real folder
+    return false
 }
 
 /// A new empty temporary file (mktemp -t NAME), removed if the run stops.
@@ -226,6 +244,12 @@ func runJob(_ job: String, _ mode: String) -> Int32 {
         RUN_JOB = job; RUN_MODE = mode; RUN_T0 = t0
         if !iphoneDirectBackup(job, mode) { RUN_JOB = ""; releaseLocks(); return 1 }
     }
+    // The working copy is copied from next: checked again, as idevicebackup2
+    // may have run for a long time.
+    if iphoneDirect && !(iphoneWorkPlain(job) && isPlainDir(src)) {
+        iphoneFail(job, mode, "write_error", "the working copy \(src) is not a folder; the next backup starts again", now() - t0)
+        RUN_JOB = ""; releaseLocks(); return 1
+    }
     let tmp = "\(dest)/\(INPROGRESS)"
     // rsync copies into it with --delete: a link (or a file) left there is
     // removed, never followed out of the backup folder.
@@ -252,10 +276,15 @@ func runJob(_ job: String, _ mode: String) -> Int32 {
         for pat in jcfg(job, "exclude").chompingNewlines.nonEmptyLines { args.append("--exclude=\(pat)") }
         if jcfg(job, "skip_backup_excluded", "no") == "yes", let t = tempFile("diskdiary-excluded") {
             exf = t
-            let pats = backupExcludedPatterns(src)
+            let (pats, odd) = backupExcludedPatterns(src)
             writeText(exf, pats.map { $0 + "\n" }.joined())
             args.append("--exclude-from=\(exf)")
             jobLog(job, "skipping \(pats.count) item(s) marked as not to be backed up")
+            if odd > 0 {
+                let why = "\(odd) item(s) marked as not to be backed up have a line break in their path; they are backed up anyway"
+                warn("\(job): \(why)")
+                jobLog(job, "warning: \(why)")
+            }
         }
     }
     let xopts = shellWords(jcfg(job, "rsync_options")).filter { !$0.isEmpty }
@@ -282,6 +311,7 @@ func runJob(_ job: String, _ mode: String) -> Int32 {
     // Direct mode on an APFS disk: the snapshot is a clone of the working
     // copy, made in seconds and sharing its data. Otherwise rsync copies it.
     var cloned: (files: Int, newBytes: Int)? = nil
+    var swapped = false        // .inprogress stopped being a real folder
     if iphoneDirect {
         if let why = cloneUnavailable(job) {
             jobLog(job, "making the snapshot with rsync: \(why)")
@@ -289,10 +319,19 @@ func runJob(_ job: String, _ mode: String) -> Int32 {
             jobLog(job, "making the snapshot as an APFS clone of the working copy")
             // A stopped run's partial copy: the clone is made from scratch.
             removeTree(tmp)
-            switch cloneTree(src, tmp, latest: latest.isEmpty ? "" : "\(dest)/\(latest)") {
-            case .done(let f, let b):
-                cloned = (f, b)
-            case .stopped:
+            // The clone creates .inprogress and writes into it by path: a link
+            // put there since the check above would take it out of the backup
+            // folder. Checked again once it is done, before anything uses it.
+            // (A link swapped in while the clone runs is still written
+            // through: only its result is checked.)
+            let res: CloneOutcome? = inprogressStillPlain(job, tmp, absentOK: true)
+                ? cloneTree(src, tmp, latest: latest.isEmpty ? "" : "\(dest)/\(latest)") : nil
+            switch res {
+            case nil:
+                swapped = true
+            case .done(let f, let b)?:
+                if inprogressStillPlain(job, tmp) { cloned = (f, b) } else { swapped = true }
+            case .stopped?:
                 let took = "\((now() - t0) / 60) min"
                 jobLog(job, "stopped after \(took) while cloning; the snapshot is made again next time")
                 warn("\(job): backup stopped; the snapshot is made again next time")
@@ -300,7 +339,7 @@ func runJob(_ job: String, _ mode: String) -> Int32 {
                 RUN_JOB = ""
                 for f in TMPFILES { removeFile(f) }
                 finish(130)
-            case .failed(let e):
+            case .failed(let e)?:
                 jobLog(job, "cloning failed (\(e)); making the snapshot with rsync instead")
                 removeTree(tmp)
                 if runCommand(["mkdir", "-p", "--", tmp]) != 0 {
@@ -321,7 +360,7 @@ func runJob(_ job: String, _ mode: String) -> Int32 {
     // afterwards.
     var rerr = "/dev/null"
     var rc: Int32 = 0
-    if cloned == nil {
+    if cloned == nil && !swapped {
         if (CFG["global.rsync_log"] ?? "no") == "yes" {
             let l = rsyncLogFile(job)
             if makeDirs(dirname(l)) && writeText(l, "") { stl = l; rlog = true }
@@ -348,6 +387,8 @@ func runJob(_ job: String, _ mode: String) -> Int32 {
         rerr = tempFile("diskdiary-rerr") ?? "/dev/null"
         let terminal = isatty(1) == 1 && mode == "manual" && !QUIET
         while true {
+            // Also before the second try after making room.
+            guard inprogressStillPlain(job, tmp) else { swapped = true; break }
             let paths = ["--", "\(src)/", "\(tmp)/"]
             if PROGRESS && mode == "manual" && isIphone(job) {
                 // No dry run for the total size: with --checksum it would read
@@ -371,6 +412,7 @@ func runJob(_ job: String, _ mode: String) -> Int32 {
                 let tot = rsyncTotals(stf)
                 removeFile(stf)
                 if let t = tot { out("diskdiary-total: \(t.total) \(t.toCopy)") }
+                guard inprogressStillPlain(job, tmp) else { swapped = true; break }
                 // Machine-readable progress on stdout (used by the GUI); errors to the log.
                 rc = runRsyncWatched(args + watchargs + ["--no-inc-recursive"] + paths,
                                      RsyncWatch(phase: checking, total: tot?.files ?? lastTotal, toCopy: tot?.toCopy, file: logf, toStdout: true, log: rlog ? stl : ""),
@@ -408,6 +450,16 @@ func runJob(_ job: String, _ mode: String) -> Int32 {
     if !exf.isEmpty { removeFile(exf) }
     let took = "\((now() - t0) / 60) min"
     let secs = String(now() - t0)
+
+    if swapped {
+        let why = "\(INPROGRESS) in the backup folder was replaced by a link or removed during the backup; nothing was copied into it"
+        warn("\(job): backup failed: \(why)")
+        notify("DiskDiary: \(job)", "Backup FAILED: something else changed the backup folder during the backup. See the log.")
+        recordResult(job, "failed", mode, secs, "", "", "write_error", why)
+        if !rlog { removeFile(stl) }
+        releaseLocks()
+        return 1
+    }
 
     // rsync reports a source that vanished mid-run (disk unplugged) as code
     // 23, like a few unreadable files: finalising would make a snapshot
@@ -485,7 +537,14 @@ func runJob(_ job: String, _ mode: String) -> Int32 {
     // Named after the time the backup started: the moment it shows.
     var te = t0
     var ts = strftime("%Y-%m-%d_%H%M%S", te)
-    while exists("\(dest)/\(ts)") { te += 1; ts = strftime("%Y-%m-%d_%H%M%S", te) }
+    while existsOrLink("\(dest)/\(ts)") { te += 1; ts = strftime("%Y-%m-%d_%H%M%S", te) }
+    // What becomes the snapshot must be the folder rsync filled, not a link
+    // put there since (the same narrow race as above remains).
+    if !inprogressStillPlain(job, tmp) {
+        warn("\(job): cannot finalise snapshot: \(INPROGRESS) is no longer a folder")
+        recordResult(job, "failed", mode, secs, "", "", "write_error", "cannot finalise the snapshot: \(INPROGRESS) is no longer a folder")
+        releaseLocks(); return 1
+    }
     if rename(tmp, "\(dest)/\(ts)") != 0 && runCommand(["mv", "--", tmp, "\(dest)/\(ts)"]) != 0 {
         warn("\(job): cannot finalise snapshot")
         recordResult(job, "failed", mode, secs, "", "", "write_error", "cannot finalise the snapshot")

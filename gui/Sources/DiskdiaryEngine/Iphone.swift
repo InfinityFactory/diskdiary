@@ -1,4 +1,5 @@
 import Darwin
+import DiskdiaryCore
 import Foundation
 
 // iPhone jobs: the backups an iPhone makes on this Mac, kept as snapshots.
@@ -10,7 +11,7 @@ import Foundation
 //           files through hard links.
 
 /// How long nothing in Finder's backup may change before it counts as finished.
-func iphoneSettle() -> String { envNonEmpty("DISKDIARY_IPHONE_SETTLE") ?? "300" }
+func iphoneSettle() -> String { TestHooks.env("DISKDIARY_IPHONE_SETTLE") ?? "300" }
 
 /// True when nothing in DIR was modified or changed after EPOCH.
 func unchangedSince(_ dir: String, _ epoch: Int) -> Bool {
@@ -111,9 +112,26 @@ private func crText(_ file: String) -> String {
 func iphoneWorkPending(_ job: String) -> Bool {
     guard isIphone(job) && iphoneMode(job) == "direct" else { return false }
     let work = jcfg(job, "source"), dest = jcfg(job, "dest")
+    // Only a real working copy: a link would make a folder elsewhere a snapshot.
+    guard isPlainDir(dirname(work)), isPlainDir(work) else { return false }
     guard backupFinished(work), let w = readData("\(work)/Status.plist") else { return false }
     guard let last = snapshots(dest).last else { return true }
     return readData("\(dest)/\(last)/Status.plist") != w
+}
+
+/// Direct mode: DEST/.iphone-work and its UDID folder must be real folders,
+/// as .inprogress must: idevicebackup2 writes into them and rsync copies
+/// from them, so a link put there by someone who can write to the backup
+/// disk would send both elsewhere. A link (or a file) there is removed,
+/// never what it points to; false when it cannot be.
+func iphoneWorkPlain(_ job: String) -> Bool {
+    let work = "\(jcfg(job, "dest"))/\(IPHONE_WORK)"
+    for p in [work, "\(work)/\(jcfg(job, "device"))"] where existsOrLink(p) && !isPlainDir(p) {
+        jobLog(job, "removed \(p), which was not a folder")
+        removeFile(p)
+        if existsOrLink(p) { return false }
+    }
+    return true
 }
 
 /// Direct mode: let idevicebackup2 update the working copy. True when it
@@ -121,7 +139,7 @@ func iphoneWorkPending(_ job: String) -> Bool {
 func iphoneDirectBackup(_ job: String, _ mode: String) -> Bool {
     let t0 = now()
     let dev = jcfg(job, "device"), dest = jcfg(job, "dest"), work = "\(dest)/\(IPHONE_WORK)"
-    let ib2 = ideviceTool("idevicebackup2") ?? "idevicebackup2"
+    let ib2 = ideviceTool("idevicebackup2") ?? "/opt/homebrew/bin/idevicebackup2"
     guard let conn = iphoneConnection(dev) else {
         iphoneFail(job, mode, "iphone_disconnected", "the iPhone was disconnected", 0); return false
     }
@@ -136,6 +154,9 @@ func iphoneDirectBackup(_ job: String, _ mode: String) -> Bool {
         }
     }
     iphoneCheckEncryption(job, dev, net)
+    if !iphoneWorkPlain(job) {
+        iphoneFail(job, mode, "write_error", "\(work) is not a folder and cannot be removed", 0); return false
+    }
     if runCommand(["mkdir", "-p", "--", work]) != 0 {
         iphoneFail(job, mode, "write_error", "cannot create \(work)", 0); return false
     }
@@ -287,7 +308,7 @@ func cmdIphoneDevices(_ args: [String]) {
         if json {
             fitems.append("{\"udid\":\(jsonStr(udid)),\"name\":\(jsonStr(name)),\"product\":\(jsonStr(prod)),\"last_backup\":\(jsonStr(date)),\"encrypted\":\(enc == "true" || enc == "false" ? enc : "null"),\"finished\":\(jsonBool(fin))}")
         } else {
-            fitems.append("  \(udid)  \(name.isEmpty ? "unknown" : name)\(prod.isEmpty ? "" : " (\(prod))")\(date.isEmpty ? "" : ", last backup \(plistDate(date))")\(enc == "true" ? ", encrypted" : "")")
+            fitems.append(printable("  \(udid)  \(name.isEmpty ? "unknown" : name)\(prod.isEmpty ? "" : " (\(prod))")\(date.isEmpty ? "" : ", last backup \(plistDate(date))")\(enc == "true" ? ", encrypted" : "")"))
         }
     }
     if let idid = ideviceTool("idevice_id") {
@@ -305,7 +326,7 @@ func cmdIphoneDevices(_ args: [String]) {
                 if json {
                     citems.append("{\"udid\":\(jsonStr(udid)),\"name\":\(jsonStr(name)),\"connection\":\(jsonStr(conn))}")
                 } else {
-                    citems.append("  \(udid)  \(name.isEmpty ? "unknown (not paired yet)" : name), \(conn)")
+                    citems.append(printable("  \(udid)  \(name.isEmpty ? "unknown (not paired yet)" : name), \(conn)"))
                 }
             }
         }
@@ -347,13 +368,13 @@ func cmdIphoneRestore(_ args: [String]) {
     let dest = jcfg(job, "dest")
     guard isFile("\(dest)/\(MARKER)") && markerMatches(dest, job) else { die("\(job): destination not available (\(dest))") }
     if snap == "latest" { snap = readLink("\(dest)/latest") ?? "" }
-    guard isSnapshotName(snap) && isDir("\(dest)/\(snap)") else { die("\(job): no snapshot '\(pos[1])' (see: diskdiary list \(job))") }
+    guard isSnapshotName(snap) && isPlainDir("\(dest)/\(snap)") else { die("\(job): no snapshot '\(pos[1])' (see: diskdiary list \(job))") }
     let from = "\(dest)/\(snap)", dev = jcfg(job, "device"), ms = mobilesync()
     let target = "\(ms)/Backup/\(dev)"
     guard isFile("\(from)/Manifest.db") || isFile("\(from)/Info.plist") else {
         die("\(job): snapshot \(snap) does not look like an iPhone backup")
     }
-    let name = backupDeviceName(from) ?? "the iPhone"
+    let name = printable(backupDeviceName(from) ?? "the iPhone")
     runCommand(["mkdir", "-p", "--", "\(ms)/Backup"], stderr: .null)
     if capture(["ls", "--", "\(ms)/Backup"], stdout: .null, stderr: .pipe).out.contains("not permitted") {
         die("macOS blocked access to \(ms)/Backup: give Full Disk Access to DiskDiary (or to Terminal)")

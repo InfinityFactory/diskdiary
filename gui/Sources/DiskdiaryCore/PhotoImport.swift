@@ -95,8 +95,18 @@ public struct ImportedList: Codable, Sendable, Equatable {
         /// nil when the quick check took a file already in the folder (same
         /// name, size and date taken) as its copy: compared before deleting.
         public var sha256: String?
+        /// The device item (its id) whose own bytes were found equal to the
+        /// saved file; nil while no download of it was compared.
+        public var item: String?
         /// When it was deleted from the device (epoch), nil while it is there.
         public var deletedFromDevice: Int?
+
+        public init(key: String, name: String, taken: Int?, size: Int64, device: String, saved: String,
+                    imported: Int, run: String, sha256: String?, item: String? = nil, deletedFromDevice: Int? = nil) {
+            self.key = key; self.name = name; self.taken = taken; self.size = size; self.device = device
+            self.saved = saved; self.imported = imported; self.run = run; self.sha256 = sha256
+            self.item = item; self.deletedFromDevice = deletedFromDevice
+        }
     }
 
     public var version = 1
@@ -107,28 +117,50 @@ public struct ImportedList: Codable, Sendable, Equatable {
     public static func url(in folder: URL) -> URL { folder.appendingPathComponent(fileName) }
 
     /// The list in FOLDER; empty when there is none yet. Throws when it can't be read.
+    /// An entry saved outside the folder (an absolute path, a "..") counts as
+    /// not imported: the list is on a disk someone else may have written.
     public static func load(from folder: URL) throws -> ImportedList {
         let u = url(in: folder)
         guard FileManager.default.fileExists(atPath: u.path) else { return ImportedList() }
+        var l: ImportedList
         do {
-            return try JSONDecoder().decode(ImportedList.self, from: Data(contentsOf: u))
+            l = try JSONDecoder().decode(ImportedList.self, from: Data(contentsOf: u))
         } catch {
             throw PhotoImportError.badList(u.path)
         }
+        l.items.removeAll { !isInsideFolder($0.saved) }
+        return l
     }
 
-    /// Written to a temporary file first, so an interruption never leaves half a list.
+    /// PATH names a file inside the folder: relative, without "..".
+    public static func isInsideFolder(_ path: String) -> Bool {
+        !path.isEmpty && !path.hasPrefix("/") && !path.contains("\0")
+            && !path.split(separator: "/", omittingEmptySubsequences: false).contains("..")
+    }
+
+    /// Written to a new file of its own first (never through a link left
+    /// there), then renamed over the list, so an interruption never leaves half a list.
     public func save(to folder: URL) throws {
         let e = JSONEncoder()
         e.outputFormatting = [.sortedKeys]
         let data = try e.encode(self)
         let u = Self.url(in: folder)
-        let tmp = folder.appendingPathComponent(Self.fileName + ".tmp")
-        try data.write(to: tmp)
-        if FileManager.default.fileExists(atPath: u.path) {
-            _ = try FileManager.default.replaceItemAt(u, withItemAt: tmp)
-        } else {
-            try FileManager.default.moveItem(at: tmp, to: u)
+        let tmp = folder.appendingPathComponent("\(Self.fileName).\(UUID().uuidString).tmp").path
+        let fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o644)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let h = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        do {
+            try h.write(contentsOf: data)
+            try h.close()
+        } catch {
+            unlink(tmp)
+            throw error
+        }
+        // rename replaces a link at the list's name; it does not follow it.
+        guard rename(tmp, u.path) == 0 else {
+            let err = errno
+            unlink(tmp)
+            throw POSIXError(POSIXErrorCode(rawValue: err) ?? .EIO)
         }
     }
 }
@@ -245,6 +277,10 @@ public final class PhotoImporter: @unchecked Sendable {
     var saveEvery = 25
     /// The folders' files by name (see FolderIndex), read once per import.
     private var indexes: [String: FolderIndex] = [:]
+    /// How many items the device lists with each key. Items that share one
+    /// (a duplicate in the library, or another photo with the same name,
+    /// size and date) are told apart only by their bytes.
+    private var listed: [String: Int] = [:]
 
     public init(settings: PhotoImportSettings, device: PhotoDevice, now: @escaping () -> Date = Date.init,
                 progress: @escaping (String) -> Void = { _ in }) {
@@ -283,19 +319,25 @@ public final class PhotoImporter: @unchecked Sendable {
         defer { try? fm.removeItem(at: incoming) }
 
         var list = try ImportedList.load(from: folder)
-        var byKey: [String: Int] = [:]
-        for (i, e) in list.items.enumerated() { byKey[e.key] = i }
         // Files some item in the list was saved as: never taken for another photo.
         var claims = Self.claims(list.items)
 
         progress("Reading the iPhone's library")
         let items = try await device.items()
         result.found = items.count
+        listed = Dictionary(items.map { ($0.key, 1) }, uniquingKeysWith: +)
 
+        // An item counts as imported when the list has an entry still on the
+        // device for each item with its key. With fewer, one of them is new,
+        // and only their bytes can tell which: they all go through the import
+        // again, which compares them with the copies there.
+        var onDevice: [String: Int] = [:]
+        for e in list.items where e.deletedFromDevice == nil { onDevice[e.key, default: 0] += 1 }
+        func imported(_ it: PhotoItem) -> Bool { onDevice[it.key, default: 0] >= listed[it.key, default: 0] }
         // What may be deleted is decided before anything is copied: only
         // items an earlier import saved, never one from this run.
-        let earlier = items.filter { byKey[$0.key].map { list.items[$0].run != runID } ?? false }
-        let fresh = items.filter { byKey[$0.key] == nil }
+        let earlier = items.filter(imported)
+        let fresh = items.filter { !imported($0) }
         result.alreadyImported = items.count - fresh.count
         result.notes = notes(for: items)
 
@@ -313,7 +355,6 @@ public final class PhotoImporter: @unchecked Sendable {
             progress("Importing \(n + 1) of \(groups.count) \(pct)%")
             let entries = await importGroup(group, incoming: incoming, claims: claims, result: &result)
             for e in entries {
-                byKey[e.key] = list.items.count
                 list.items.append(e)
                 claims[e.saved, default: []].insert(e.key)
             }
@@ -326,7 +367,7 @@ public final class PhotoImporter: @unchecked Sendable {
 
         if settings.deleteFromDevice && !result.stopped && !earlier.isEmpty {
             progress("Checking the copies before deleting from the iPhone")
-            try await deleteEarlier(earlier, all: items, list: &list, byKey: byKey, incoming: incoming, result: &result)
+            try await deleteEarlier(earlier, all: items, list: &list, incoming: incoming, result: &result)
             try list.save(to: folder)
         }
         return result
@@ -392,7 +433,10 @@ public final class PhotoImporter: @unchecked Sendable {
         func took(_ u: URL) {
             if claims[relative(u)] != nil { result.duplicates += 1 } else { result.adopted += 1 }
         }
-        if !settings.compareContents, let u = existing.first(where: { sameSizeAndDate($0, m) }) {
+        // Not for an item that shares its key with another (it could be
+        // either), nor for a file the list already gives to an item.
+        if !settings.compareContents, listed[m.key, default: 1] <= 1,
+           let u = existing.first(where: { claims[relative($0)] == nil && sameSizeAndDate($0, m) }) {
             took(u)
             return entry(m, saved: u, sha256: nil)
         }
@@ -473,7 +517,8 @@ public final class PhotoImporter: @unchecked Sendable {
     func entry(_ item: PhotoItem, saved: URL, sha256: String?) -> ImportedList.Entry {
         .init(key: item.key, name: item.name, taken: item.date.map { Int($0.timeIntervalSince1970.rounded(.down)) },
               size: item.size, device: device.udid, saved: relative(saved),
-              imported: Int(now().timeIntervalSince1970), run: runID, sha256: sha256)
+              imported: Int(now().timeIntervalSince1970), run: runID, sha256: sha256,
+              item: sha256 == nil ? nil : item.id)
     }
 
     /// The folder's files by name, read once per import.
@@ -510,37 +555,43 @@ public final class PhotoImporter: @unchecked Sendable {
 
     // MARK: delete
 
+    /// The outcome of checking one item before deleting it.
+    enum Verdict {
+        /// Its bytes are in the folder, in the list's entry at this index.
+        case copied(Int)
+        /// Kept on the device, and why.
+        case kept(String)
+    }
+
     /// delete_from_device: delete the items an earlier import saved, once
-    /// their copy is found again with the same size and content. A Live Photo
-    /// and its edited version go only all together.
+    /// that very item's bytes are found in the folder. A Live Photo and its
+    /// edited version go only all together.
     func deleteEarlier(_ earlier: [PhotoItem], all: [PhotoItem], list: inout ImportedList,
-                       byKey: [String: Int], incoming: URL, result: inout PhotoImportResult) async throws {
+                       incoming: URL, result: inout PhotoImportResult) async throws {
         guard device.canDelete else {
             result.kept.append("this iPhone does not let DiskDiary delete photos")
             return
         }
-        var verified: Set<String> = []
+        var verified: [String: Int] = [:]     // id -> the entry with its bytes
         var problem: [String: String] = [:]   // id -> why kept
         for it in earlier {
             if cancelled { result.stopped = true; return }
-            guard let i = byKey[it.key] else { continue }
-            if list.items[i].sha256 == nil, let why = await confirmQuickMatch(i, it, list: &list, incoming: incoming, result: &result) {
+            switch await verify(it, list: &list, incoming: incoming, result: &result) {
+            case .copied(let i): verified[it.id] = i
+            case .kept(let why):
                 if cancelled { result.stopped = true; return }
                 problem[it.id] = why
-                continue
             }
-            if let why = check(list.items[i], it) { problem[it.id] = why } else { verified.insert(it.id) }
         }
         var assets: [String: [PhotoItem]] = [:]
         for it in all { assets[it.assetKey, default: []].append(it) }
         var toDelete: [PhotoItem] = []
         var keptAssets: Set<String> = []
-        for (key, members) in assets where members.contains(where: { verified.contains($0.id) }) {
-            if let bad = members.first(where: { !verified.contains($0.id) }) {
+        for (key, members) in assets where members.contains(where: { verified[$0.id] != nil }) {
+            if let bad = members.first(where: { verified[$0.id] == nil }) {
                 keptAssets.insert(key)
-                let why = problem[bad.id] ?? (byKey[bad.key] == nil ? "not imported yet" : "imported in this run")
                 // Only worth saying when the copy itself is the problem.
-                if problem[bad.id] != nil { result.kept.append("\(bad.name): \(why)") }
+                if let why = problem[bad.id] { result.kept.append("\(bad.name): \(why)") }
             } else {
                 toDelete.append(contentsOf: members)
             }
@@ -553,37 +604,57 @@ public final class PhotoImporter: @unchecked Sendable {
         let gone = try await device.delete(toDelete.sorted(by: Self.oldestFirst))
         let t = Int(now().timeIntervalSince1970)
         for it in toDelete {
-            guard let i = byKey[it.key] else { continue }
+            guard let i = verified[it.id] else { continue }
             if gone.contains(it.id) { list.items[i].deletedFromDevice = t; result.deleted += 1 }
             else { result.kept.append("\(it.name): the iPhone did not delete it") }
         }
     }
 
-    /// A copy the quick check found (same name, size and date taken) is never
-    /// trusted for a deletion: the item is downloaded again and compared byte
-    /// by byte. Nil when they are the same; the entry then gets its SHA-256.
-    /// When they differ, the quick check was wrong: the item's copy is
-    /// another file already there, identical, or the download saved under a
-    /// free name; the item stays on the iPhone until next time.
-    func confirmQuickMatch(_ i: Int, _ it: PhotoItem, list: inout ImportedList, incoming: URL,
-                           result: inout PhotoImportResult) async -> String? {
-        let e = list.items[i]
-        let saved = savedURL(e)
-        guard fm.fileExists(atPath: saved.path) else { return "its copy \(e.saved) is gone from the folder" }
+    /// Finds the copy of IT, an item imported earlier. Without downloading
+    /// only when the list records that this very item's bytes were compared
+    /// with its copy, and no other item on the device has its key; the copy
+    /// must then be unchanged. Otherwise IT is downloaded and compared.
+    func verify(_ it: PhotoItem, list: inout ImportedList, incoming: URL,
+                result: inout PhotoImportResult) async -> Verdict {
+        let mine = list.items.indices.filter { list.items[$0].key == it.key && list.items[$0].deletedFromDevice == nil }
+        if listed[it.key, default: 0] == 1,
+           let i = mine.first(where: { list.items[$0].item == it.id && list.items[$0].sha256 != nil }) {
+            if let why = check(list.items[i], it) { return .kept(why) }
+            return .copied(i)
+        }
+        return await compare(it, mine, list: &list, incoming: incoming, result: &result)
+    }
+
+    /// Download IT and look for its bytes (by SHA-256) among the copies of
+    /// the entries MINE. When none has them (a quick check was wrong, or
+    /// another photo has the same name, size and date), its copy is another
+    /// file already there, identical, or the download saved under a free
+    /// name; the item stays on the iPhone until next time.
+    func compare(_ it: PhotoItem, _ mine: [Int], list: inout ImportedList, incoming: URL,
+                 result: inout PhotoImportResult) async -> Verdict {
+        guard let first = mine.first else { return .kept("it is not in the list of imported items") }
+        let present = mine.filter { fm.fileExists(atPath: savedURL(list.items[$0]).path) }
+        guard !present.isEmpty else { return .kept("its copy \(list.items[first].saved) is gone from the folder") }
         progress("Comparing \(it.name) with its copy before deleting it from the iPhone")
         let temp: URL
         do { temp = try await device.download(it, into: incoming) } catch {
-            return "it could not be downloaded to compare it with its copy: \(error.localizedDescription)"
+            return .kept("it could not be downloaded to compare it with its copy: \(error.localizedDescription)")
         }
         defer { try? fm.removeItem(at: temp) }
-        if Self.identical(saved, temp) {
-            guard let sum = try? Self.sha256(saved) else { return "its copy \(e.saved) can't be read" }
+        guard let sum = try? Self.sha256(temp) else { return .kept("it could not be read after downloading it") }
+        // Its own entry first, then one no download was compared with yet.
+        func rank(_ i: Int) -> Int { list.items[i].item == it.id ? 0 : list.items[i].item == nil ? 1 : 2 }
+        for i in present.sorted(by: { rank($0) < rank($1) }) where (try? Self.sha256(savedURL(list.items[i]))) == sum {
             list.items[i].sha256 = sum
-            return nil
+            if list.items[i].item == nil { list.items[i].item = it.id }
+            return .copied(i)
         }
         let size = (try? fm.attributesOfItem(atPath: temp.path)[.size] as? NSNumber)?.int64Value ?? -1
-        guard size == it.size || it.size <= 0 else { return "the copy has \(size) bytes instead of \(it.size)" }
-        let dir = saved.deletingLastPathComponent()
+        guard size == it.size || it.size <= 0 else { return .kept("the copy has \(size) bytes instead of \(it.size)") }
+        // A quick check's guess that proved wrong is replaced; otherwise the item gets an entry of its own.
+        let guess = present.first { list.items[$0].sha256 == nil }
+        let e = list.items[guess ?? present[0]]
+        let dir = savedURL(e).deletingLastPathComponent()
         let others = existingCopies(of: it, in: dir, claims: Self.claims(list.items))
         let target: URL
         if let same = others.first(where: { Self.identical($0, temp) }) {
@@ -591,19 +662,21 @@ public final class PhotoImporter: @unchecked Sendable {
         } else if let free = freeName(it, in: dir) {
             target = free
         } else {
-            return "\(e.saved) is a different file, and there is no free name in \(dir.path)"
+            return .kept("\(e.saved) is a different file, and there is no free name in \(dir.path)")
         }
         do {
             if !fm.fileExists(atPath: target.path) { try save(temp, it, to: target, result: &result) }
-            list.items[i] = entry(it, saved: target, sha256: try Self.sha256(target))
+            let new = entry(it, saved: target, sha256: try Self.sha256(target))
+            if let guess { list.items[guess] = new } else { list.items.append(new) }
         } catch {
-            return "\(e.saved) is a different file, and it could not be saved: \(error.localizedDescription)"
+            return .kept("\(e.saved) is a different file, and it could not be saved: \(error.localizedDescription)")
         }
-        return "\(e.saved) was a different file with the same name, size and date: its copy is \(relative(target)), deleted from the iPhone next time"
+        return .kept("\(e.saved) is a different file with the same name, size and date: its copy is \(relative(target)), deleted from the iPhone next time")
     }
 
+    /// Entries are inside the folder: ImportedList.load drops any other.
     func savedURL(_ e: ImportedList.Entry) -> URL {
-        e.saved.hasPrefix("/") ? URL(fileURLWithPath: e.saved) : folder.appendingPathComponent(e.saved)
+        folder.appendingPathComponent(e.saved)
     }
 
     /// Why the copy of an item imported earlier is not good enough to delete it, nil when it is.

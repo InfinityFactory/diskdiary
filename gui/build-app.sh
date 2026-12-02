@@ -26,6 +26,10 @@ for a in "$@"; do
 done
 typeset -a arch=()
 (( universal )) && arch=(--arch arm64 --arch x86_64)
+# DD_TESTHOOKS=1: a test build, for gui/selftest.zsh (stand-ins and test
+# overrides compiled in; `diskdiary version` says "test build"). Never hand one out.
+typeset -a hooks=()
+[[ ${DD_TESTHOOKS-} == 1 ]] && hooks=(-Xswiftc -DDD_TESTHOOKS)
 
 cd "$GUI"
 
@@ -40,8 +44,8 @@ print "SDK: ${SDKROOT:-default}"
 
 print "building${arch:+ (universal: arm64 + x86_64)}..."
 # pipe_fail: the pipeline fails when swift build does (grep finding no line is fine).
-swift build -c release $arch 2>&1 | { grep -v "ld: warning: search path" || true; } || { print "build failed"; exit 1; }
-readonly BIN=$(swift build -c release $arch --show-bin-path)
+swift build -c release $arch $hooks 2>&1 | { grep -v "ld: warning: search path" || true; } || { print "build failed"; exit 1; }
+readonly BIN=$(swift build -c release $arch $hooks --show-bin-path)
 
 print "core checks..."
 "$BIN/core-checks" | tail -n 1
@@ -88,9 +92,12 @@ plutil -lint -s "$APP/Contents/Info.plist"
 
 # Ad-hoc signature: enough to run locally and to register as a login item.
 # Hardened runtime: no other code can be loaded into the app (it may hold
-# Full Disk Access).
-codesign --force --sign - --options runtime --timestamp=none "$APP"
-codesign --verify --strict "$APP"
+# Full Disk Access). The diskdiary command inside is signed first, the same
+# way, so that it carries a real signature (not only the linker's) and the
+# bundle's seal covers that signed copy; codesign signs paths in order.
+codesign --force --sign - --options runtime --timestamp=none \
+  "$APP/Contents/Resources/diskdiary" "$APP"
+codesign --verify --strict --deep "$APP"
 
 print "done: $APP (diskdiary $version, build $build)"
 (( open_app )) && open "$APP"

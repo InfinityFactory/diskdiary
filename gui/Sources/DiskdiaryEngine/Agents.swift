@@ -1,4 +1,5 @@
 import Darwin
+import DiskdiaryCore
 import Foundation
 
 // The launchd agents (automatic backups, keepalive) and the keepalive itself.
@@ -90,6 +91,7 @@ func agentSelf() -> String {
 /// the app (`DiskDiary --cli ...`), so macOS checks the app's Full Disk
 /// Access; otherwise this program itself.
 func agentProgram() -> [String] {
+    if IN_APP { return [SELF, "--cli"] }
     let me = agentSelf()
     let tail = "/Contents/Resources/diskdiary"
     if me.hasSuffix(tail) {
@@ -134,7 +136,10 @@ func writePlist(_ file: String, _ label: String, _ cmd: String, _ extra: String)
             <string>\(cmd)</string>
           </array>
           <key>EnvironmentVariables</key>
-          <dict><key>DISKDIARY_LAUNCHD</key><string>1</string></dict>
+          <dict>
+            <key>DISKDIARY_LAUNCHD</key><string>1</string>
+            <key>PATH</key><string>\(TestHooks.childPath)</string>
+          </dict>
           <key>StandardOutPath</key><string>\(xmlEscape("\(logd)/launchd-\(cmd).log"))</string>
           <key>StandardErrorPath</key><string>\(xmlEscape("\(logd)/launchd-\(cmd).log"))</string>
         \(extra)

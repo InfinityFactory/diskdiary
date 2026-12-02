@@ -123,7 +123,9 @@ install -m 755 gui/.build/release/diskdiary-cli /opt/homebrew/bin/diskdiary
 ```
 
 The app built with `gui/build-app.sh` also contains it, in
-`DiskDiary.app/Contents/Resources/diskdiary`.
+`DiskDiary.app/Contents/Resources/diskdiary`, for use in Terminal. The app
+and its automatic backups do not run that file: the engine is part of the
+app itself (`DiskDiary --cli`).
 
 ## Quick start
 
@@ -227,7 +229,9 @@ agents run through the app; if you move it, open it once and it updates them.
 Without Xcode, the script builds against the macOS 26 SDK. The macOS 27
 SDK needs a compiler plugin for SwiftUI that only ships with Xcode.
 
-`gui/selftest.zsh` runs the app against throwaway disk images. It prepares
+`gui/selftest.zsh` runs the app against throwaway disk images; it needs a
+test build of the app (`DD_TESTHOOKS=1 gui/build-app.sh`), because the
+stand-ins the tests use are left out of a normal build. It prepares
 a folder, backs up, stops, resumes and edits the config, sets up an iPhone
 backup and a photo import from a fake iPhone, then quits.
 `--keep` leaves every screen open for a look.
@@ -437,7 +441,8 @@ touched: for `install` and `uninstall` the tests only check that wrong
 arguments are refused, and that no launchd agent was left behind.
 
 For the menu-bar app, `gui/build-app.sh` runs the core unit checks and
-`gui/selftest.zsh` runs the app self-test.
+`DD_TESTHOOKS=1 gui/build-app.sh` followed by `gui/selftest.zsh` runs the
+app self-test.
 
 ## License
 

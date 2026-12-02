@@ -3,6 +3,83 @@
 All notable changes are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.3.6 - 2026-12-02
+
+Security: fixes from a second review of the whole codebase.
+
+After this update macOS asks for Full Disk Access once more: the app is
+signed with a new certificate (see the first point under "The app's own
+permissions").
+
+A backup disk can come from someone else:
+
+- `adopt` rebuilds a backup's settings itself instead of copying lines
+  from the disk. A line that began with a space, a tab or another blank
+  character got past the 1.3.4 checks, so a prepared disk could still add
+  a `[global]` section (and make DiskDiary run a program of its choice as
+  rsync), `rsync_options`, `delete_source` or a second `dest`.
+- `adopt` ignores backup folders whose names contain line breaks or other
+  control characters: such a name added lines to your config.
+- `adopt` and the app's offer to set up found backups always show which
+  folder each backup would copy and where to, and the app warns when that
+  is your home folder, the whole disk or folders macOS protects.
+- `restore`, `versions`, `iphone-restore` and checks never follow a
+  snapshot, or a folder inside one, that is a link out of the backup.
+- A link put in place of the partial backup folder while a backup runs is
+  no longer written through, also on the retry after making room.
+- Direct iPhone backups remove links planted in their working folder.
+- Files DiskDiary writes on the backup disk never go through links.
+- A saved check state that names files outside the snapshot is discarded.
+- A lock dated in the future no longer blocks backups for good, and a lock
+  naming an unrelated DiskDiary process (such as the keepalive) neither
+  blocks backups nor gets that process stopped by `diskdiary stop`.
+- Folders dated more than about an hour ahead no longer count as
+  snapshots (it was 24 hours).
+- Opening a snapshot or a log from the app never launches an app placed
+  on the backup disk; device and file names cannot send escape sequences
+  to the terminal.
+- The photo list kept with imported photos can no longer point outside
+  the import folder.
+
+The app's own permissions (it may hold Full Disk Access, so nothing else
+should be able to borrow it):
+
+- The signing key is now non-extractable and no program may use it
+  without asking. Keys made by earlier versions could be used silently
+  through `/usr/bin/security`, so a new certificate, "diskdiary local
+  signing 2", is created; the installer prints the command that deletes
+  the old one.
+- The app always runs its own engine, inside its own program
+  (`DiskDiary --cli`), also for automatic backups: no separate file in
+  the app can be swapped for another. The setting to choose another
+  `diskdiary` command is gone, and settings passed on the app's command
+  line are ignored. The `diskdiary` command inside the app (for Terminal)
+  is properly signed and sealed.
+- System tools are started from their fixed system locations, so a
+  program placed earlier in `PATH` (for example in Homebrew's folder) is
+  not run in their place. rsync and the iPhone tools still come from
+  Homebrew.
+- Test-only overrides (`DISKDIARY_DISKUTIL` ran any program) and the app
+  self-test are no longer in released builds. The tests use a test build:
+  `DD_TESTHOOKS=1 gui/build-app.sh`.
+- Check Setup runs only the checks it knows; any other suggested command
+  is shown, not run.
+
+Photo import:
+
+- An item is deleted from the iPhone only after that item's own bytes
+  were found in the folder, even when two photos share a name, size and
+  date. Photos imported by earlier versions are downloaded once more
+  before they are deleted.
+
+Other:
+
+- Job names can no longer start with a dot or a dash.
+- Items marked as not to be backed up whose name holds a line break can
+  no longer add exclude rules (`skip_backup_excluded`).
+- The installer says what its checksum shows (a complete download, not
+  who made the release) and leaves the installed app writable only by you.
+
 ## 1.3.5 - 2026-12-02
 
 Full Disk Access only when a job needs it:
