@@ -207,7 +207,7 @@ func homeRel(_ p: String) -> String { p.hasPrefix(HOME + "/") ? "~/" + p.dropFir
 /// Rewritten only when something changed; failure is only a warning.
 func saveJobSettings(_ job: String) {
     let dest = jcfg(job, "dest")
-    guard isFile("\(dest)/\(MARKER)") else { return }
+    guard isFile("\(dest)/\(MARKER)"), markerMatches(dest, job) else { return }
     var lines = [
         "# diskdiary job settings, saved automatically after each backup.",
         "# 'diskdiary adopt' reads them to set this backup up on another Mac.",

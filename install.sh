@@ -63,14 +63,28 @@ main() {
     rm -rf -- "$work/src/gui/.build" "$work/src/gui/build"
   else
     if [[ -z $ref ]]; then
+      # Never a silent fallback to the development branch: no release, no install.
       ref=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null |
             sed -n 's/^ *"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1) || true
-      [[ -n $ref ]] || ref=main
+      [[ $ref == v[0-9]* ]] || fail "could not find the latest release on GitHub; try again later, or pass --ref vX.Y.Z"
     fi
-    say "downloading DiskDiary ($ref)"
     mkdir -p "$work/src"
-    curl -fsSL "https://github.com/$REPO/archive/$ref.tar.gz" |
-      tar -xz -C "$work/src" --strip-components 1 || fail "download failed"
+    if [[ $ref == v[0-9]* ]]; then
+      # A release: its source archive, checked against its published SHA-256.
+      local tgz=diskdiary-${ref#v}-source.tar.gz
+      local base=https://github.com/$REPO/releases/download/$ref
+      say "downloading DiskDiary ${ref#v}"
+      curl -fsSL -o "$work/$tgz" "$base/$tgz" || fail "download failed"
+      curl -fsSL -o "$work/$tgz.sha256" "$base/$tgz.sha256" || fail "could not download the checksum of $tgz"
+      local want=$(awk '{ print $1; exit }' "$work/$tgz.sha256")
+      local got=$(shasum -a 256 "$work/$tgz" | awk '{ print $1 }')
+      [[ -n $want && $want == $got ]] || fail "$tgz does not match its published checksum; nothing was installed"
+      tar -xzf "$work/$tgz" -C "$work/src" --strip-components 1 || fail "could not unpack $tgz"
+    else
+      say "downloading DiskDiary ($ref, not a release: no checksum to check)"
+      curl -fsSL "https://github.com/$REPO/archive/$ref.tar.gz" |
+        tar -xz -C "$work/src" --strip-components 1 || fail "download failed"
+    fi
   fi
 
   # ---- build and sign

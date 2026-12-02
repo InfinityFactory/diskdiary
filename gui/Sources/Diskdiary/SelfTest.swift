@@ -16,6 +16,37 @@ enum SelfTest {
     /// A folder to save a PNG of every screen into, drawn off screen.
     static var shotsDir: String? { ProcessInfo.processInfo.environment["DISKDIARY_SELFTEST_SHOTS"] }
 
+    /// The self-test answers yes to every confirmation, backs up, edits the
+    /// config and reinstalls the launchd agents: it may only run against the
+    /// throwaway setup gui/selftest.zsh makes. True when the config and the
+    /// agents folder are inside the temporary folder and launchctl is the
+    /// stand-in, never the real one.
+    static func isSandboxed(configPath: String) -> Bool {
+        let env = ProcessInfo.processInfo.environment
+        func real(_ p: String) -> String { URL(fileURLWithPath: p).standardizedFileURL.resolvingSymlinksInPath().path }
+        let roots = [NSTemporaryDirectory(), env["TMPDIR"] ?? "", "/tmp"].filter { !$0.isEmpty }.map { real($0) + "/" }
+        func inTemp(_ p: String?) -> Bool {
+            guard let p, p.hasPrefix("/") else { return false }
+            let r = real(p)
+            return roots.contains { r.hasPrefix($0) && r.count > $0.count }
+        }
+        guard inTemp(configPath), inTemp(env["DISKDIARY_AGENTS_DIR"]), let shim = env["DISKDIARY_SELFTEST_PATH"],
+              inTemp(shim), FileManager.default.isExecutableFile(atPath: shim + "/launchctl") else { return false }
+        return true
+    }
+
+    /// Quits the app when the self-test was asked for outside its sandbox,
+    /// before anything has run.
+    static func refuseUnlessSandboxed(configPath: String) {
+        guard active, !isSandboxed(configPath: configPath) else { return }
+        FileHandle.standardError.write(Data("""
+            DiskDiary self-test refused: it runs only on a temporary config and agents folder, as gui/selftest.zsh sets them up \
+            (-configPath, DISKDIARY_AGENTS_DIR and DISKDIARY_SELFTEST_PATH inside the temporary folder).
+
+            """.utf8))
+        exit(2)
+    }
+
     private static var failures = 0
     private static func check(_ name: String, _ ok: Bool) {
         if !ok { failures += 1 }

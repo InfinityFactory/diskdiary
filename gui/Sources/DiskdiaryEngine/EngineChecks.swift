@@ -3,7 +3,11 @@ import Foundation
 /// Checks of the engine's pure logic, run by core-checks (the engine's
 /// functions are internal, so they are checked from inside the module).
 public func engineChecks(_ check: (String, Bool) -> Void) {
-    check("ages in text", humanAge(59) == "0 min ago" && humanAge(7200) == "2 h ago" && humanAge(3 * 86400) == "3 days ago")
+    check("ages in text", humanAge(59) == "just now" && humanAge(-120) == "just now" && humanAge(300) == "5 min ago"
+          && humanAge(7200) == "2 h ago" && humanAge(86400) == "1 day ago" && humanAge(3 * 86400) == "3 days ago")
+    check("numbers from files as JSON", jsonInt("42") == "42" && jsonInt("0099") == "99" && jsonInt("-3") == "-3"
+          && jsonInt(nil) == "0" && jsonInt("") == "0" && jsonInt("12abc") == "0" && jsonInt("1,\"x\":2") == "0"
+          && jsonInt("99999999999999999999999") == "0" && jsonInt("x", or: "null") == "null")
     check("durations in text", humanDuration(45) == "45 s" && humanDuration(180) == "3 min" && humanDuration(7500) == "2 h 05 min")
     check("sizes in text", humanSize(512) == "512 B" && humanSize(1500) == "1.5 KB" && humanSize(3_200_000_000) == "3.2 GB")
     check("forecasts in text", forecastText(0) == "within a day" && forecastText(1) == "in about 1 day"

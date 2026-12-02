@@ -19,7 +19,20 @@ public struct PhotoItem: Sendable, Equatable, Hashable {
     public var date: Date?
 
     public init(id: String, name: String, folder: String, size: Int64, date: Date?) {
-        self.id = id; self.name = name; self.folder = folder; self.size = size; self.date = date
+        self.id = id; self.name = Self.safeName(name); self.folder = folder; self.size = size; self.date = date
+    }
+
+    /// The device's name for a file, made safe to use as one file name in
+    /// the import folder: no "/" (a camera could report "../x"), no control
+    /// characters, never "", "." or "..".
+    public static func safeName(_ name: String) -> String {
+        var s = String(String.UnicodeScalarView(name.unicodeScalars.map { u in
+            u == "/" || u == ":" ? "_" : u
+        }.filter { $0.properties.generalCategory != .control }))
+        s = s.trimmingCharacters(in: .whitespaces)
+        if s.isEmpty || s == "." || s == ".." { s = "untitled" }
+        if s.hasPrefix(".") { s = "_" + s.dropFirst() }
+        return s
     }
 
     /// How the imported list knows the item: name on the device, date taken and size.

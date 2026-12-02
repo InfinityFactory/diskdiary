@@ -4,11 +4,15 @@ on:
   push:
   pull_request:
 
+# The tests only read the code: no write access for the token.
+permissions:
+  contents: read
+
 jobs:
   cli:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install rsync 3
         run: brew install rsync
       - name: Build the Swift engine

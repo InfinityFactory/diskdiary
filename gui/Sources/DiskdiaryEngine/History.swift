@@ -16,11 +16,17 @@ func onlyJob(_ cmd: String) -> String {
     return JOBS[0]
 }
 
-/// The job's destination, which must be connected and set up.
+/// The job's destination, which must be connected and set up for this job:
+/// its marker must name the job, as for a backup, so a dest that points at
+/// another job's backup is never read or restored from.
 func availableDest(_ job: String) -> String {
     let dest = jcfg(job, "dest")
     if !isFile("\(dest)/\(MARKER)") { die("\(job): destination not available (\(dest))") }
-    return dest
+    switch markerState(dest, job) {
+    case .matches: return dest
+    case .blocked: die("\(job): macOS blocked access to \(dest): \(NO_ACCESS_DEST)")
+    case .other: die("\(job): \(dest) is not this job's backup")
+    }
 }
 
 // ---------------------------------------------------------------- history
@@ -59,9 +65,10 @@ func cmdHistory(_ argv: [String]) -> Int32 {
         var items: [String] = []
         for line in lines {
             let r = line.components(separatedBy: "\t")
-            guard r.count >= 8 else { continue }
-            let bytes = r[5].isDigits ? r[5] : "null"
-            items.append("{\"epoch\":\(r[0]),\"result\":\(jsonStr(r[1])),\"mode\":\(jsonStr(r[2])),\"seconds\":\(r[3].isEmpty ? "0" : r[3]),\"snapshot\":\(jsonStr(r[4])),\"bytes\":\(bytes),\"code\":\(jsonStr(r[6])),\"message\":\(jsonStr(r[7]))}")
+            // A damaged line (no time) is left out rather than breaking the JSON.
+            guard r.count >= 8, Int(r[0]) != nil else { continue }
+            let bytes = r[5].isDigits ? jsonInt(r[5], or: "null") : "null"
+            items.append("{\"epoch\":\(jsonInt(r[0])),\"result\":\(jsonStr(r[1])),\"mode\":\(jsonStr(r[2])),\"seconds\":\(jsonInt(r[3])),\"snapshot\":\(jsonStr(r[4])),\"bytes\":\(bytes),\"code\":\(jsonStr(r[6])),\"message\":\(jsonStr(r[7]))}")
         }
         out("{\"job\":\(jsonStr(job)),\"runs\":[\(items.joined(separator: ","))]}")
         return 0
@@ -273,7 +280,7 @@ func cmdVersions(_ argv: [String]) -> Int32 {
     let dest = jcfg(job, "dest")
     guard let rel = jobRelpath(job, what) else { die("\(what) is not in the source of \(job) (\(jcfg(job, "source")))") }
     if rel.isEmpty { die("choose a file or folder inside the source, not the whole source") }
-    if !isFile("\(dest)/\(MARKER)") { die("\(job): destination not available (\(dest))") }
+    _ = availableDest(job)
     let all = snapshots(dest)
     var prev = "", kind = "file"
     var first: [String] = [], last: [String] = [], size: [String] = [], mtimes: [String] = []
@@ -294,8 +301,8 @@ func cmdVersions(_ argv: [String]) -> Int32 {
     if json {
         var items: [String] = []
         for i in stride(from: n - 1, through: 0, by: -1) {
-            let epoch = snapEpoch(first[i]).map(String.init) ?? ""
-            items.append("{\"snapshot\":\(jsonStr(first[i])),\"last\":\(jsonStr(last[i])),\"epoch\":\(epoch),\"size\":\(size[i]),\"mtime\":\(mtimes[i]),\"path\":\(jsonStr("\(dest)/\(last[i])/\(rel)"))}")
+            let epoch = snapEpoch(first[i]).map(String.init) ?? "0"
+            items.append("{\"snapshot\":\(jsonStr(first[i])),\"last\":\(jsonStr(last[i])),\"epoch\":\(epoch),\"size\":\(jsonInt(size[i])),\"mtime\":\(jsonInt(mtimes[i])),\"path\":\(jsonStr("\(dest)/\(last[i])/\(rel)"))}")
         }
         out("{\"job\":\(jsonStr(job)),\"path\":\(jsonStr(rel)),\"kind\":\(jsonStr(kind)),\"versions\":[\(items.joined(separator: ","))]}")
         return 0

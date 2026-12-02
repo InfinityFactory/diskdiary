@@ -1,6 +1,6 @@
-**What this changes and why**
-
-**Checklist**
-- [ ] `tests/run-tests.zsh` passes
-- [ ] docs and `config.example` updated if behaviour changed
-- [ ] line added to `CHANGELOG.md`
+<!--
+DiskDiary does not accept pull requests: this one will be closed without
+being merged, and its code will not be used. Please open an issue instead
+and describe the problem (what happened, what you expected, how to make it
+happen). See CONTRIBUTING.md.
+-->

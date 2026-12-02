@@ -12,6 +12,15 @@ func snapshots(_ dest: String) -> [String] {
     }.sorted { $0.cLess($1) }
 }
 
+/// The snapshots dated no later than a day from now, oldest first. A
+/// folder dated in the future (a wrong clock, or made by someone else) never
+/// takes the place of the newest snapshot, and never fills the retention
+/// slots so that real snapshots are pruned; it is left alone.
+func pastSnapshots(_ dest: String) -> [String] {
+    let limit = now() + 86400
+    return snapshots(dest).filter { (snapEpoch($0) ?? 0) <= limit }
+}
+
 /// The marker of DEST and whether it says it belongs to JOB (grep -qxF job=JOB).
 enum MarkerState { case matches, other, blocked }
 func markerState(_ dest: String, _ job: String) -> MarkerState {
@@ -287,6 +296,8 @@ func lockHolder(_ lockdir: String) -> String? {
     guard let pidText = readText("\(lockdir)/pid") else { return nil }
     let pid = pidText.chompingNewlines
     guard isDiskdiaryPid(pid), let t = mtime("\(lockdir)/pid") else { return nil }
+    // A pid file dated in the future would pass the start-time check below.
+    if t > now() + 60 { return nil }
     if let s = procStart(pid), s > t + 2 { return nil }
     return pid
 }

@@ -99,7 +99,7 @@ func statusPhotos(_ j: String) {
 /// The last run in JSON (null if none); SNAPSHOT false for photo imports.
 func lastResultJSON(_ j: String, snapshot: Bool = true) -> String {
     guard let h = historyEntry(j) else { return "null" }
-    return "{\"result\":\(jsonStr(h[1])),\"mode\":\(jsonStr(h[2])),\"epoch\":\(h[0]),\"seconds\":\(h[3].isEmpty ? "0" : h[3]),\"snapshot\":\(snapshot ? jsonStr(h[4]) : "null"),\"code\":\(jsonStr(h[6])),\"message\":\(jsonStr(h[7]))}"
+    return "{\"result\":\(jsonStr(h[1])),\"mode\":\(jsonStr(h[2])),\"epoch\":\(jsonInt(h[0])),\"seconds\":\(jsonInt(h[3])),\"snapshot\":\(snapshot ? jsonStr(h[4]) : "null"),\"code\":\(jsonStr(h[6])),\"message\":\(jsonStr(h[7]))}"
 }
 
 func jsonJob(_ j: String) -> String {
@@ -169,7 +169,8 @@ func jsonPhotos(_ j: String) -> String {
     var state = "ready", lsince = "null"
     if r == 1 { state = "unavailable" }
     if r == 2 { state = "error" }
-    if !pid.isEmpty { state = "running"; lsince = lockSince(folder).map(String.init) ?? "" }
+    // The import can end between lockPid and lockSince: null then.
+    if !pid.isEmpty { state = "running"; lsince = lockSince(folder).map(String.init) ?? "null" }
     var imported = photosGet(j, "imported") ?? ""
     if !imported.isDigits { imported = "0" }
     var o = "{\"name\":\(jsonStr(j)),\"source\":\"\",\"dest\":\(jsonStr(folder))"
@@ -188,7 +189,7 @@ func jsonPhotos(_ j: String) -> String {
 func verifyJSON(_ dest: String) -> String {
     guard let vr = verifyResult(dest) else { return "null" }
     var d = vr["depth"] ?? "", pct = "null"
-    if d.hasPrefix("sample:") { pct = String(d.dropFirst(7)); d = "sample" }
+    if d.hasPrefix("sample:") { pct = jsonInt(String(d.dropFirst(7)), or: "null"); d = "sample" }
     let items = vr.problems.prefix(100).map { pr -> String in
         let k = pr.components(separatedBy: "\t")[0]
         let rest = pr.contains("\t") ? String(pr[pr.index(after: pr.firstIndex(of: "\t")!)...]) : pr
@@ -196,8 +197,8 @@ func verifyJSON(_ dest: String) -> String {
         let det = pr.components(separatedBy: "\t").last!
         return "{\"kind\":\(jsonStr(k)),\"path\":\(jsonStr(p)),\"detail\":\(jsonStr(det))}"
     }
-    func n(_ k: String) -> String { let v = vr[k] ?? ""; return v.isEmpty ? "0" : v }
-    var o = "{\"epoch\":\(vr["epoch"]!),\"snapshot\":\(jsonStr(vr["snapshot"] ?? "")),\"depth\":\(jsonStr(d)),\"sample_percent\":\(pct)"
+    func n(_ k: String) -> String { jsonInt(vr[k]) }
+    var o = "{\"epoch\":\(jsonInt(vr["epoch"])),\"snapshot\":\(jsonStr(vr["snapshot"] ?? "")),\"depth\":\(jsonStr(d)),\"sample_percent\":\(pct)"
     o += ",\"snapshot_only\":\(jsonBool(vr["mode"] == "snapshot")),\"files\":\(n("files")),\"bytes\":\(n("bytes"))"
     o += ",\"changed\":\(n("changed")),\"corrupted\":\(n("corrupted")),\"unreadable\":\(n("unreadable")),\"problems\":[\(items.joined(separator: ","))]}"
     return o
@@ -210,9 +211,9 @@ func verifyPendingJSON(_ dest: String) -> String {
     let words: (String) -> [String] = { fileValue($0).split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\n" }).map(String.init) }
     let pa = words("\(st)/params"), acc = words("\(st)/acc")
     var d = pa.count > 1 ? pa[1] : "", pct = "null"
-    if d.hasPrefix("sample:") { pct = String(d.dropFirst(7)); d = "sample" }
+    if d.hasPrefix("sample:") { pct = jsonInt(String(d.dropFirst(7)), or: "null"); d = "sample" }
     let total = (readText("\(st)/list") ?? "").reduce(0) { $1 == "\n" ? $0 + 1 : $0 }
-    return "{\"snapshot\":\(jsonStr(pa.first ?? "")),\"depth\":\(jsonStr(d)),\"sample_percent\":\(pct),\"snapshot_only\":\(jsonBool(pa.count > 2 && pa[2] == "snapshot")),\"files_done\":\(acc.count > 1 ? acc[1] : "0"),\"files_total\":\(total)}"
+    return "{\"snapshot\":\(jsonStr(pa.first ?? "")),\"depth\":\(jsonStr(d)),\"sample_percent\":\(pct),\"snapshot_only\":\(jsonBool(pa.count > 2 && pa[2] == "snapshot")),\"files_done\":\(jsonInt(acc.count > 1 ? acc[1] : nil)),\"files_total\":\(total)}"
 }
 
 func cmdStatusJSON() {
@@ -233,6 +234,7 @@ func cmdList(_ names: [String]) {
     for j in selectBackupJobs(names) {
         let dest = jcfg(j, "dest")
         if !isFile("\(dest)/\(MARKER)") { info("\(j): destination not available (\(dest))"); continue }
+        if !markerMatches(dest, j) { info("\(j): \(dest) is not this job's backup"); continue }
         let snaps = snapshots(dest)
         let latest = readLink("\(dest)/latest") ?? ""
         info("\(j): \(snaps.count) snapshot(s) in \(dest)")
@@ -244,7 +246,7 @@ func cmdListJSON(_ names: [String]) {
     var o: [String] = []
     for j in selectBackupJobs(names) {
         let dest = jcfg(j, "dest")
-        if isFile("\(dest)/\(MARKER)") {
+        if isFile("\(dest)/\(MARKER)") && markerMatches(dest, j) {
             let names = snapshots(dest).map(jsonStr)
             let l = readLink("\(dest)/latest") ?? ""
             o.append("{\"name\":\(jsonStr(j)),\"dest\":\(jsonStr(dest)),\"available\":true,\"latest\":\(l.isEmpty ? "null" : jsonStr(l)),\"snapshots\":[\(names.joined(separator: ","))]}")

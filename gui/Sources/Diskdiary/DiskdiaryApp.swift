@@ -195,6 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated {
             let m = AppModel.shared
+            SelfTest.refuseUnlessSandboxed(configPath: m.configPath)
             m.start()
             // Notifications come from `DiskDiary --notify`; asking here
             // shows macOS's permission prompt while the user is at the Mac,

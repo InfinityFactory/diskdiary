@@ -29,7 +29,7 @@ func keepaliveLoop(once: Bool) -> Int32 {
             let vol = CFG["keepalive.\(k).volume"] ?? ""
             let text = "diskdiary keepalive \(strftime("%Y-%m-%d %H:%M:%S", now()))\n"
             var err = ""
-            let fd = open("\(vol)/\(KEEPALIVE_FILE)", O_WRONLY | O_CREAT | O_TRUNC, 0o644)
+            let fd = open("\(vol)/\(KEEPALIVE_FILE)", O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0o644)
             if fd < 0 {
                 err = String(cString: strerror(errno))
             } else {
@@ -153,8 +153,21 @@ func writePlist(_ file: String, _ label: String, _ cmd: String, _ extra: String)
 }
 
 func loadAgent(_ label: String, _ file: String) {
-    if agentLoaded(label) { runCommand(["launchctl", "bootout", "gui/\(getuid())/\(label)"], stderr: .null) }
-    if runCommand(["launchctl", "bootstrap", "gui/\(getuid())", file]) != 0 { die("launchctl could not load \(file)") }
+    var attempts = 1
+    if agentLoaded(label) {
+        runCommand(["launchctl", "bootout", "gui/\(getuid())/\(label)"], stderr: .null)
+        // bootout returns before launchd has removed the service, and a
+        // bootstrap until then fails: wait for it to go (up to 5 s), and
+        // allow a few more attempts in case it is still being torn down.
+        for _ in 0..<25 where agentLoaded(label) { sleepSeconds(0.2) }
+        attempts = 4
+    }
+    for i in 1...attempts {
+        let last = i == attempts
+        if runCommand(["launchctl", "bootstrap", "gui/\(getuid())", file], stderr: last ? .inherit : .null) == 0 { return }
+        if !last { sleepSeconds(1) }
+    }
+    die("launchctl could not load \(file)")
 }
 
 func unloadAgent(_ label: String) {

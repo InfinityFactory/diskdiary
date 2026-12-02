@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import DiskdiaryCore
 
 // Text helpers: JSON strings, times, sizes and durations, in the exact
 // formats the command has always printed.
@@ -63,6 +64,14 @@ func jsonStr(_ s: String) -> String {
 
 func jsonBool(_ b: Bool) -> String { b ? "true" : "false" }
 
+/// A whole number read from a file (history, check results, state), as a
+/// JSON number: FALLBACK when it is missing, damaged or out of range, so one
+/// bad value never makes the whole output invalid JSON.
+func jsonInt(_ s: String?, or fallback: String = "0") -> String {
+    guard let s, let n = Int(s) else { return fallback }
+    return String(n)
+}
+
 /// Epoch seconds now.
 func now() -> Int { Int(time(nil)) }
 
@@ -92,11 +101,8 @@ func parseLocalTime(_ s: String, _ fmt: String) -> Int? {
 func snapEpoch(_ name: String) -> Int? { parseLocalTime(name, "%Y-%m-%d_%H%M%S") }
 
 /// "5 min ago", "3 h ago", "2 days ago".
-func humanAge(_ s: Int) -> String {
-    if s < 3600 { return "\(s / 60) min ago" }
-    if s < 86400 { return "\(s / 3600) h ago" }
-    return "\(s / 86400) days ago"
-}
+/// "just now", "5 min ago", "1 day ago": the app's wording (DiskdiaryCore).
+func humanAge(_ s: Int) -> String { DiskdiaryCore.humanAge(seconds: s) }
 
 /// "45 s", "3 min", "2 h 05 min".
 func humanDuration(_ s: Int) -> String {

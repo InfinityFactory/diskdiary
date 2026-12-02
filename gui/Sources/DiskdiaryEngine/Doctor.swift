@@ -135,10 +135,12 @@ func doctorJob(_ j: String) {
         let vpa = fileValue("\(dest)/\(VERIFY_STATE)/params").split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\n" }).map(String.init)
         var vfix = "diskdiary verify"
         let depth = vpa.count > 1 ? vpa[1] : ""
+        // The state is on the backup disk: only values the check could have
+        // written go into the command the app runs.
         if depth == "full" { vfix += " --full" }
-        if depth.hasPrefix("sample:") { vfix += " --sample \(depth.dropFirst(7))%" }
+        if depth.hasPrefix("sample:"), String(depth.dropFirst(7)).isDigits { vfix += " --sample \(depth.dropFirst(7))%" }
         vfix += " \(j)"
-        if vpa.count > 2 && vpa[2] == "snapshot" {
+        if vpa.count > 2 && vpa[2] == "snapshot" && isSnapshotName(vpa.first ?? "") {
             if let r = vfix.range(of: "verify") { vfix.replaceSubrange(r, with: "verify --snapshot-only") }
             vfix += " \(vpa.first ?? "")"
         }

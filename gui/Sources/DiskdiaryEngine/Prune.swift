@@ -6,7 +6,7 @@ import Foundation
 /// The snapshots of JOB that the retention policy no longer keeps, newest
 /// first.
 func prunePlan(_ job: String) -> [String] {
-    let snaps = snapshots(jcfg(job, "dest"))
+    let snaps = pastSnapshots(jcfg(job, "dest"))
     guard !snaps.isEmpty else { return [] }
     let kinds = ["hourly", "daily", "weekly", "monthly", "yearly"]
     let defaults = ["hourly": "24", "daily": "30", "weekly": "12", "monthly": "24", "yearly": "10"]
@@ -51,6 +51,10 @@ func deleteSnapshot(_ dest: String, _ name: String) -> Bool {
     guard isSnapshotName(name), isDir("\(dest)/\(name)"), isFile("\(dest)/\(MARKER)") else { return false }
     if readLink("\(dest)/latest") == name { return false }
     let from = "\(dest)/\(name)", to = "\(dest)/.deleting-\(name)"
+    // Something already there (a link would make mv move the snapshot into
+    // the folder it points to): it goes first.
+    if existsOrLink(to) { _ = removeTreeChecked(to) }
+    if existsOrLink(to) { return false }
     if rename(from, to) != 0 {
         // mv's own way (into a folder of that name) and messages.
         guard runCommand(["/bin/mv", "--", from, to]) == 0 else { return false }
@@ -61,6 +65,11 @@ func deleteSnapshot(_ dest: String, _ name: String) -> Bool {
 func pruneJob(_ job: String, dry: Bool) {
     let dest = jcfg(job, "dest")
     removeHalfDeleted(dest)
+    let future = snapshots(dest).count - pastSnapshots(dest).count
+    if future > 0 {
+        warn("\(job): \(future) snapshot(s) dated in the future are left alone; check the Mac's clock")
+        jobLog(job, "warning: \(future) snapshot(s) dated in the future are left alone")
+    }
     let victims = prunePlan(job)
     if victims.isEmpty { info("\(job): nothing to prune"); return }
     for name in victims {
@@ -145,7 +154,7 @@ func ensureFreeSpace(_ job: String) {
     while true {
         let free = freeGB(dest)
         if (Int(free) ?? 0) >= (Int(min) ?? 0) { return }
-        let snaps = snapshots(dest)
+        let snaps = pastSnapshots(dest)
         guard snaps.count > keep else {
             warn("\(job): only \(free) GB free (min_free_gb = \(min)); keeping the last \(keep) snapshot(s)"); return
         }

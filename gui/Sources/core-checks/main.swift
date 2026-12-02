@@ -319,6 +319,12 @@ check("a files job drops the iPhone keys", ipDoc.value(ipID, "kind") == nil && i
 photoChecks()
 
 print("engine")
+check("device file names are one safe name", PhotoItem.safeName("IMG_0001.HEIC") == "IMG_0001.HEIC"
+      && PhotoItem.safeName("../../Library/x.plist") == "_._.._Library_x.plist" && PhotoItem.safeName("..") == "untitled"
+      && PhotoItem.safeName("") == "untitled" && PhotoItem.safeName("a\nb") == "ab" && PhotoItem.safeName(".hidden") == "_hidden")
+var nl = IniDocument(text: "[job a]\nsource = /s\n")
+nl.set(.init(.job, "a"), "source", ["/x\n[global]\nrsync = /evil"])
+check("a newline in a value stays in its line", nl.values(.init(.job, "a"), "source") == ["/x[global]rsync = /evil"] && !nl.hasSection(.init(.global, "")))
 engineChecks { check($0, $1) }
 
 print(failures == 0 ? "core checks passed" : "core checks: \(failures) failed")

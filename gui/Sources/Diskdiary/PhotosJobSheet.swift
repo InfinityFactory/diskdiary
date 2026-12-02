@@ -116,7 +116,7 @@ struct PhotosJobSheet: View {
     private func save() {
         if let p = cfg.problems().first { error = p; return }
         var d = model.loadDocument()
-        if d.hasSection(.init(.job, cfg.name)) || d.hasSection(.init(.photos, cfg.name)) {
+        if d.hasJobNamed(cfg.name) {
             error = "A job called \"\(cfg.name)\" already exists."
             return
         }

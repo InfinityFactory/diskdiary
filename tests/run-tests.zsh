@@ -150,6 +150,15 @@ vj=$(dd_ versions --json main "$DEST/$S1/docs")
 check "a folder: a version per change inside it, path taken from a snapshot" eval '[[ $(jget "$vj" kind) == folder && $(jget "$vj" versions.1.snapshot) == $S1 && $(jget "$vj" versions.0.snapshot) == $S2 ]]'
 check "versions refuses a path outside the source" eval '! dd_ versions main /etc/hosts 2>/dev/null'
 check "versions lists them for people" eval '[[ $(dd_ versions main docs/a.txt) == *"2 version(s) of docs/a.txt"* ]]'
+# A dest whose marker names another job: nothing is read from it or restored.
+cp "$DEST/.diskdiary" "$TMP/marker.bak"
+sed -i '' 's/^job=main$/job=someone-else/' "$DEST/.diskdiary"
+for c in "restore main latest docs/a.txt $TMP/r-other" "versions main docs/a.txt" "diff main" "changes main"; do
+  check "${c%% *} refuses another job's backup" eval 'out=$(dd_ ${=c} 2>&1); (( $? != 0 )) && [[ $out == *"is not this job'"'"'s backup"* ]]'
+done
+check "nothing was restored from another job's backup" test ! -e "$TMP/r-other"
+check "list skips another job's backup" eval '[[ $(dd_ list main) == *"is not this job'"'"'s backup"* && $(jget "$(dd_ list --json main)" jobs.0.available) == false ]]'
+mv "$TMP/marker.bak" "$DEST/.diskdiary"
 check "restore puts a copy next to the original" eval 'dd_ --quiet restore main $S1 docs/a.txt && [[ $(<"$SRC/docs/a (restored $S1).txt") == one && $(<"$SRC/docs/a.txt") == changed ]]'
 check "a second restore gets another name" eval 'dd_ --quiet restore main $S1 docs/a.txt && test -e "$SRC/docs/a (restored $S1 2).txt"'
 check "restore of a deleted file to another folder" eval 'mkdir -p "$TMP/out" && dd_ --quiet restore main $S1 "$SRC/docs/b.txt" "$TMP/out" && [[ $(<"$TMP/out/b.txt") == bee ]]'
@@ -297,6 +306,21 @@ dest = /Volumes/OldName/ghost" > "$DSTROOT/other/ghost/.diskdiary-job.conf"
 check "adopt adds a job whose source is missing, with a warning" \
   eval 'out=$(dn adopt "$DSTROOT/other" 2>&1); [[ $out == *"not on this Mac"* ]] && grep -qx "\[job ghost\]" "$NEWCONF" && grep -qx "dest = $DSTROOT/other/ghost" "$NEWCONF"'
 check "adopt keeps a .bak of the previous config" test -f "$NEWCONF.bak"
+# A disk prepared by someone else: adopt takes only its job and keepalive.
+mkdir -p "$DSTROOT/other/evil"
+print "job=evil" > "$DSTROOT/other/evil/.diskdiary"
+print -r -- "[global]
+rsync = $TMP/not-rsync
+[job evil]
+source = $SRC
+dest = /Volumes/Old/evil
+rsync_options = --remove-source-files
+exclude = *.tmp
+[global]
+notify = no" > "$DSTROOT/other/evil/.diskdiary-job.conf"
+dn --quiet adopt "$DSTROOT/other" 2>/dev/null
+check "adopt never takes [global] or risky settings from a disk" \
+  eval 'grep -qx "\[job evil\]" "$NEWCONF" && grep -qx "exclude = \*.tmp" "$NEWCONF" && (( $(grep -c "^\[global\]" "$NEWCONF") <= 1 )) && ! grep -Eq "^(rsync =|rsync_options|notify)" "$NEWCONF" && grep -q "rsync_options. from the backup disk was left out" "$NEWCONF" && dn check >/dev/null'
 rm -rf "$DSTROOT/other"
 diskutil rename "$DSTROOT" "${DSTVOL}R" >/dev/null
 rm -f "$NEWCONF"
@@ -441,7 +465,7 @@ check "a full check of a good backup" eval '(( vrc == 0 )) && [[ $vt == *"main: 
 check "the result is kept on the backup disk" eval 'grep -qx "depth=full" "$DEST/.diskdiary-verified" && grep -qx "corrupted=0" "$DEST/.diskdiary-verified"'
 st=$(dd_ status --json)
 check "status --json: the last check" eval '[[ $(jget "$st" jobs.0.verify.depth) == full && $(jget "$st" jobs.0.verify.corrupted) == 0 && $(jget "$st" jobs.0.verify.snapshot) == $VL && $(jget "$st" jobs.0.verify_pending) == "" ]]'
-check "status shows the last check" eval '[[ $(dd_ status) == *"checked (full) 0 min ago: no problems"* ]]'
+check "status shows the last check" eval '[[ $(dd_ status) == *"checked (full) just now: no problems"* ]]'
 print NEW > "$DEST/$VL/vdocs/c.txt"; touch -r "$SRC/vdocs/c.txt" "$DEST/$VL/vdocs/c.txt"
 vt=$(dd_ verify --full main 2>&1); vrc=$?
 check "a damaged copy is found as corrupted" eval '(( vrc == 1 )) && [[ $vt == *"1 corrupted, 0 unreadable"*"corrupted: vdocs/c.txt (same size and date as the source, different content)"* ]]'
@@ -487,6 +511,32 @@ check "no automatic check with verify_every = 0" test ! -e "$DEST/.diskdiary-ver
 write_conf "min_interval = 0"
 dd_ auto
 check "auto checks a sample when one is due" eval 'grep -qx "depth=sample:5" "$DEST/.diskdiary-verified"'
+# Damaged numbers in the files status reads never make its JSON invalid.
+cp "$DEST/.diskdiary-verified" "$TMP/verified.bak"; cp "$TMP/logs/main.history" "$TMP/history.bak"
+sed -i '' 's/^files=.*/files=12,"x":1/' "$DEST/.diskdiary-verified"
+print -r -- $'17x\tok\tauto\tlong\t\t\t\t' >> "$TMP/logs/main.history"
+st=$(dd_ status --json)
+check "status --json stays valid with damaged numbers" eval 'print -r -- "$st" | plutil -convert json -o /dev/null - && [[ $(jget "$st" jobs.0.verify.files) == 0 && $(jget "$st" jobs.0.last_result.epoch) == 0 ]]'
+check "history --json leaves out a damaged line" eval 'hj=$(dd_ history --json main) && print -r -- "$hj" | plutil -convert json -o /dev/null - && [[ $hj != *17x* ]]'
+mv "$TMP/verified.bak" "$DEST/.diskdiary-verified"; mv "$TMP/history.bak" "$TMP/logs/main.history"
+
+print "a backup disk prepared by someone else"
+# Links planted in the backup folder are never followed out of it.
+mkdir -p "$TMP/victim"; print keep > "$TMP/victim/keep.txt"
+rm -rf "$DEST/.inprogress"; ln -s "$TMP/victim" "$DEST/.inprogress"
+dd_ --quiet run main
+check "a linked .inprogress is not followed" eval '[[ -f $TMP/victim/keep.txt && ! -L $DEST/.inprogress ]]'
+print "my secret" > "$TMP/secret"
+mkdir -p "$DEST/.diskdiary-verify/chunks"
+print "$(readlink "$DEST/latest") full source" > "$DEST/.diskdiary-verify/params"; print "1 0 0 0 0 0" > "$DEST/.diskdiary-verify/acc"
+print 0 > "$DEST/.diskdiary-verify/chunks/count"; ln -s "$TMP/secret" "$DEST/.diskdiary-verify/problems"
+dd_ verify --full main >/dev/null 2>&1
+check "a check never reads through a link in its saved state" eval '! grep -q "my secret" "$DEST/.diskdiary-verified" && [[ $(<$TMP/secret) == "my secret" ]]'
+np=$(dd_ prune -n main 2>&1 | grep -c "would delete")
+mkdir -p "$DEST"/2099-0{1,2,3}-01_000000
+pr=$(dd_ prune -n main 2>&1)
+check "snapshots dated in the future change nothing in pruning" eval '[[ $(print -r -- "$pr" | grep -c "would delete") == $np && $pr == *"3 snapshot(s) dated in the future are left alone"* && $pr != *"would delete 2099"* ]]'
+rmdir "$DEST"/2099-0{1,2,3}-01_000000
 write_conf
 
 print "broken setup under launchd"

@@ -183,8 +183,14 @@ func onSignal() -> Never {
             usleep(100_000)
         }
         if !RUN_JOB.isEmpty && VERIFY_JOB.isEmpty {
-            jobLog(RUN_JOB, "stopped: the backup was interrupted; partial copy kept for resume")
-            recordResult(RUN_JOB, "stopped", RUN_MODE, String(now() - RUN_T0), "", "", "stopped", "stopped; it will resume next time")
+            if isPhotos(RUN_JOB) {
+                // RSYNC_PID is the app's import here: there is no partial copy.
+                jobLog(RUN_JOB, "stopped: the photo import was interrupted; the next import copies what is still missing")
+                recordResult(RUN_JOB, "stopped", RUN_MODE, String(now() - RUN_T0), "", "", "stopped", "stopped; the next import copies what is still missing")
+            } else {
+                jobLog(RUN_JOB, "stopped: the backup was interrupted; partial copy kept for resume")
+                recordResult(RUN_JOB, "stopped", RUN_MODE, String(now() - RUN_T0), "", "", "stopped", "stopped; it will resume next time")
+            }
         }
     }
     if !VERIFY_JOB.isEmpty { jobLog(VERIFY_JOB, "check stopped; it resumes next time") }
@@ -198,7 +204,9 @@ func onSignal() -> Never {
 func jobLog(_ job: String, _ msg: String) {
     let dir = logDir()
     guard makeDirs(dir) else { return }
-    appendText("\(dir)/\(job).log", strftime("%Y-%m-%d %H:%M:%S", now()) + " " + msg + "\n")
+    // A file name with a newline cannot start a line of its own.
+    let one = msg.replacingOccurrences(of: "\n", with: "\\n").replacingOccurrences(of: "\r", with: "\\r")
+    appendText("\(dir)/\(job).log", strftime("%Y-%m-%d %H:%M:%S", now()) + " " + one + "\n")
 }
 
 /// Records the outcome of a run in JOB.history, one tab-separated line per

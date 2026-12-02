@@ -132,11 +132,29 @@ func writeText(_ p: String, _ text: String) -> Bool {
 /// Appends TEXT to a file, creating it.
 @discardableResult
 func appendText(_ p: String, _ text: String) -> Bool {
-    let fd = open(p, O_WRONLY | O_CREAT | O_APPEND, 0o644)
+    // O_NOFOLLOW: a link planted on a backup disk never redirects the write.
+    let fd = open(p, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW, 0o644)
     guard fd >= 0 else { return false }
     defer { close(fd) }
     let d = Array(text.utf8)
     return d.withUnsafeBytes { write(fd, $0.baseAddress, d.count) } == d.count
+}
+
+/// True when P is a real folder, not a link to one.
+func isPlainDir(_ p: String) -> Bool { var st = stat(); return lstat(p, &st) == 0 && (st.st_mode & S_IFMT) == S_IFDIR }
+
+/// True when everything under DIR (itself included) is a real folder or a
+/// plain file: no links, so nothing read or written in it leaves DIR. Used
+/// for the state the engine keeps on a backup disk, which may have been
+/// made by someone else.
+func isPlainTree(_ dir: String) -> Bool {
+    guard isPlainDir(dir) else { return false }
+    guard let e = FileManager.default.enumerator(atPath: dir) else { return false }
+    while let rel = e.nextObject() as? String {
+        let t = (e.fileAttributes?[.type] as? FileAttributeType) ?? .typeUnknown
+        guard t == .typeDirectory || t == .typeRegular else { _ = rel; return false }
+    }
+    return true
 }
 
 /// mkdir -p

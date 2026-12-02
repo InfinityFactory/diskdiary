@@ -151,7 +151,7 @@ struct IPhoneJobSheet: View {
         job.deleteSource = mode == "finder" && deleteSource
         if let p = job.problems().first { error = p; return }
         var d = model.loadDocument()
-        if d.hasSection(.init(.job, name)) { error = "A job called \"\(name)\" already exists."; return }
+        if d.hasJobNamed(name) { error = "A job called \"\(name)\" already exists."; return }
         job.write(to: &d)
         saving = true
         error = nil

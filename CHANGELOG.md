@@ -3,6 +3,63 @@
 All notable changes are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.3.4 - 2026-12-02
+
+Security: a backup disk can come from someone else, so nothing on it is
+trusted any more to send the engine outside the backup folder.
+
+- `adopt` takes only the backup's own job and keepalives from the disk's
+  saved settings. Before, a `[global]` section there was copied into your
+  config, so a prepared disk could make DiskDiary run a program of its
+  choice as rsync; and job settings such as `rsync_options =
+  --remove-source-files` were taken too. `rsync_options` and
+  `delete_source` are now always left out.
+- A link named `.inprogress` in the backup folder is removed, not
+  followed: rsync copied into the folder it pointed to, with `--delete`.
+- A check never follows links in its saved state on the disk: it could
+  read a file of yours into the check's result, or append to one.
+- Folders dated in the future are left alone by pruning and never used
+  as the previous snapshot; before, enough of them made pruning delete
+  real snapshots.
+- Deleting a snapshot never moves it through a link, `latest` is only
+  replaced when it is a link, `stop` ignores a lock dated in the future,
+  `iphone-restore` copies no links into Finder's backups, and the
+  keepalive file is never written through a link.
+- File names cannot add lines to the logs, to the config written by the
+  app, or exclusions to a backup (`skip_backup_excluded`); a photo import
+  never uses a name from the device that contains "/" or "..".
+- `install.sh` checks the release archive against its published SHA-256,
+  and stops instead of building the development branch when it cannot
+  find the latest release.
+
+Fixes:
+
+- `restore`, `versions`, `diff`, `changes` and `list` check that the
+  backup folder belongs to the job, as backups and checks already did.
+  When a job's `dest` pointed at another job's backup, they read that
+  backup, and `restore` could copy its files back to the Mac. They now
+  stop with "… is not this job's backup". (reported by @lgibelli, #3)
+- `status --json`, `history --json` and `versions --json` stay valid
+  JSON when a number in the run history or in a check's result is
+  damaged: that field becomes 0 (a damaged history line is left out).
+  Before, one bad value made the menu-bar app show "Unexpected output"
+  for every job. A photo import that ends while `status` reads it no
+  longer has an empty `lock_since`. (reported by @lgibelli, #1)
+- `diskdiary install`, which the app runs after every settings change,
+  waits for launchd to remove the old agent before loading the new one.
+  It could fail with "launchctl could not load" and leave the agent
+  unloaded. (reported by @lgibelli, #2)
+- Stopping a photo import is logged as a stopped import, not as an
+  interrupted backup with "partial copy kept for resume".
+  (reported by @lgibelli, #5)
+- The command words ages like the app: "just now" and "1 day ago" instead
+  of "0 min ago" and "1 days ago". (reported by @lgibelli, #4)
+- New iPhone backup: a name already used by a photo import is caught in
+  the sheet, not only when the config is saved. (reported by @lgibelli, #6)
+- The developer self-test refuses to start unless its config, agents
+  folder and launchctl stand-in are in the temporary folder, so it can
+  never run on your own config and agents. (reported by @lgibelli, #7)
+
 ## 1.3.3 - 2026-12-01
 
 - Job settings → Advanced: **Use current** saved the wrong volume UUID for

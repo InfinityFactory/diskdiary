@@ -4,7 +4,7 @@
 
 let AWK_CHANGES = #"""
     function parent(p,  i) { i = match(p, /\/[^\/]*$/); return i > 1 ? substr(p, 1, i - 1) : "" }
-    function esc(t) { gsub(/\\/, "\\\\", t); gsub(/"/, "\\\"", t); gsub(/\t/, "\\t", t); return t }
+    function esc(t) { gsub(/\\/, "\\\\", t); gsub(/"/, "\\\"", t); gsub(/\t/, "\\t", t); gsub(/\r/, "\\r", t); gsub(/[\001-\037\177]/, "", t); return t }
     function human(k) { return k >= 1048576 ? sprintf("%.1f GB", k / 1048576) : k >= 1024 ? sprintf("%.0f MB", k / 1024) : sprintf("%d KB", k) }
     {
       kb = $1; p = $0; sub(/^[0-9]+\t/, "", p)
@@ -44,7 +44,7 @@ let AWK_DIFF_LIST = #"""
 """#
 
 let AWK_DIFF_REPORT = #"""
-      function esc(t) { gsub(/\\/, "\\\\", t); gsub(/"/, "\\\"", t); gsub(/\t/, "\\t", t); return t }
+      function esc(t) { gsub(/\\/, "\\\\", t); gsub(/"/, "\\\"", t); gsub(/\t/, "\\t", t); gsub(/\r/, "\\r", t); gsub(/[\001-\037\177]/, "", t); return t }
       function human(b) { return b >= 1e9 ? sprintf("%.1f GB", b / 1e9) : b >= 1e6 ? sprintf("%.1f MB", b / 1e6) : b >= 1e3 ? sprintf("%.0f KB", b / 1e3) : sprintf("%d B", b) }
       { n[$1]++; bytes += $2; k[NR] = $1; s[NR] = $2; p[NR] = $3 }
       END {

@@ -189,6 +189,11 @@ new Mac to set the job up again. Settings tied to one Mac (rsync path, log
 folder) are not stored there, and paths inside your home folder are saved
 as `~/...`.
 
+A disk can come from someone else, so `adopt` takes from that file only the
+job its marker names and its keepalives, never `[global]` settings, and it
+leaves out `rsync_options` and `delete_source`, the settings that could
+delete files on this Mac. Set them again in the config if you want them.
+
 ## What is copied
 
 By default `rsync -rlt`: file contents, folders, symlinks and modification

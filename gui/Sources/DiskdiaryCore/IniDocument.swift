@@ -67,6 +67,12 @@ public struct IniDocument: Sendable, Equatable {
 
     public func hasSection(_ id: SectionID) -> Bool { range(of: id) != nil }
 
+    /// A backup job or a photo import called NAME: they share one namespace
+    /// (the engine refuses a [job x] and a [photos x] as "duplicate job").
+    public func hasJobNamed(_ name: String) -> Bool {
+        hasSection(.init(.job, name)) || hasSection(.init(.photos, name))
+    }
+
     /// All values of KEY in a section, in file order.
     public func values(_ id: SectionID, _ key: String) -> [String] {
         guard let r = range(of: id) else { return [] }
@@ -86,7 +92,12 @@ public struct IniDocument: Sendable, Equatable {
         }
         guard let r = range(of: id) else { return }
         let existing = r.dropFirst().filter { Self.parseSetting(lines[$0])?.key == key }
-        let newLines = values.map { "\(key) = \($0)" }
+        // One line per value: a newline in a value (a folder name can have
+        // one) must not start a section or a setting of its own.
+        let newLines = values.map { v in
+            "\(key) = " + v.unicodeScalars.filter { $0 != "\n" && $0 != "\r" && $0.properties.generalCategory != .lineSeparator
+                && $0.properties.generalCategory != .paragraphSeparator }.map(String.init).joined()
+        }
         if let first = existing.first {
             for i in existing.reversed() { lines.remove(at: i) }
             lines.insert(contentsOf: newLines, at: first)

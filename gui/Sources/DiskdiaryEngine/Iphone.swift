@@ -377,7 +377,9 @@ func cmdIphoneRestore(_ args: [String]) {
     info("\(job): copying snapshot \(snap) of \(name) (\(humanSize(need * 1024))) to this Mac")
     phase("Copying the backup to this Mac")
     // No -H and a copy across disks: the files are new, not linked to the snapshot.
-    let opts = PROGRESS ? ["-rlt", "--info=progress2", "--no-inc-recursive"] : ["-rlt"]
+    // -rt, no -l: a Finder backup has no links, and links in a snapshot are
+    // never put into MobileSync.
+    let opts = PROGRESS ? ["-rt", "--info=progress2", "--no-inc-recursive"] : ["-rt"]
     let rc = runRsync(opts + ["--", "\(from)/", "\(tmp)/"], stdout: .inherit, stderr: .inherit)
     if rc != 0 {
         removeTree(tmp)

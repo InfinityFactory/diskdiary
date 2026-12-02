@@ -90,10 +90,10 @@ func staysOnVolume(_ job: String, _ src: String, _ opts: [String]) -> Bool {
 /// nothing is found on a source that is not indexed.
 func backupExcludedPatterns(_ src: String) -> [String] {
     let base = src.hasSuffix("/") ? String(src.dropLast()) : src
-    let found = String(decoding: captureData(["mdfind", "-onlyin", src, "com_apple_backup_excludeItem = 'com.apple.backupd'"],
+    // -0: paths end in NUL, so a name with a newline cannot add a pattern.
+    let found = String(decoding: captureData(["mdfind", "-0", "-onlyin", src, "com_apple_backup_excludeItem = 'com.apple.backupd'"],
                                             stderr: .null).out, as: UTF8.self)
-    var lines = found.components(separatedBy: "\n")
-    lines.removeLast()   // read stops at a last line without a newline
+    let lines = found.split(separator: "\0", omittingEmptySubsequences: true).map(String.init)
     var out: [String] = []
     for p in lines {
         guard p.hasPrefix(base + "/"), p.count > base.count + 1 else { continue }
@@ -186,7 +186,7 @@ func runJob(_ job: String, _ mode: String) -> Int32 {
     removeFile(logDir() + "/.skipped-\(job)")
     if isPhotos(job) { return runPhotos(job, mode) }
 
-    let latest = snapshots(dest).last ?? ""
+    let latest = pastSnapshots(dest).last ?? ""
     let iphoneDirect = isIphone(job) && iphoneMode(job) == "direct"
     // Direct mode: a finished backup that a stopped run did not save yet is
     // saved now, without waiting for min_interval or asking the iPhone.
@@ -227,7 +227,13 @@ func runJob(_ job: String, _ mode: String) -> Int32 {
         if !iphoneDirectBackup(job, mode) { RUN_JOB = ""; releaseLocks(); return 1 }
     }
     let tmp = "\(dest)/\(INPROGRESS)"
-    if !isDir(tmp) && runCommand(["mkdir", "-p", "--", tmp]) != 0 {
+    // rsync copies into it with --delete: a link (or a file) left there is
+    // removed, never followed out of the backup folder.
+    if existsOrLink(tmp) && !isPlainDir(tmp) {
+        jobLog(job, "removed \(INPROGRESS), which was not a folder")
+        removeTree(tmp)
+    }
+    if !isPlainDir(tmp) && runCommand(["mkdir", "-p", "--", tmp]) != 0 {
         warn("\(job): cannot create \(tmp)")
         recordResult(job, "failed", mode, "0", "", "", "write_error", "cannot create \(tmp)")
         releaseLocks(); return 1
@@ -486,7 +492,13 @@ func runJob(_ job: String, _ mode: String) -> Int32 {
         releaseLocks(); return 1
     }
     runCommand(["touch", "--", "\(dest)/\(ts)"])
-    runCommand(["ln", "-sfn", "--", ts, "\(dest)/latest"])
+    // ln -sfn would put the link inside a real folder called latest.
+    if existsOrLink("\(dest)/latest") && !isSymlink("\(dest)/latest") {
+        warn("\(job): \(dest)/latest is not a link; it was not updated")
+        jobLog(job, "warning: \(dest)/latest is not a link; it was not updated")
+    } else {
+        runCommand(["ln", "-sfn", "--", ts, "\(dest)/latest"])
+    }
     if nfiles >= 0 { saveCounts(dest, ts, nfiles, newbytes, settings, clone: cloned != nil) }
     removeFile(logDir() + "/.shrink-\(job)")
 

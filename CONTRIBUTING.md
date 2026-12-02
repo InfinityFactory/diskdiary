@@ -2,13 +2,18 @@
 
 Thanks for your interest! Bug reports and ideas are welcome.
 
-## Pull requests
+## Pull requests and patches
 
-DiskDiary does not accept pull requests (code contributions) for now. It
-keeps the copyright of all the code in one hand, which leaves room to
-change how the project is licensed or distributed later. If you have a fix
-or a feature in mind, please open an issue and describe it; the maintainer
-will write the change.
+DiskDiary does not accept code contributions: pull requests are closed
+without being merged, and patches or diffs pasted into an issue are not
+applied, copied or used as a starting point. Every change is written from
+scratch by the maintainer. This keeps the copyright of all the code in one
+hand, and it keeps code that nobody here wrote out of a program that reads
+your disks and deletes old snapshots.
+
+So the most useful report is a description, not a fix: what happened, what
+you expected, and the steps to make it happen. A fix that comes from your
+report is credited to you in the [changelog](CHANGELOG.md).
 
 ## Reporting a bug
 

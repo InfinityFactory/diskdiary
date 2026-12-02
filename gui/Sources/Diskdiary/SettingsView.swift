@@ -265,7 +265,7 @@ struct JobsTab: View {
         let problems = draft.problems()
         if let p = problems.first { error = p; return }
         var d = model.loadDocument()
-        if isNew && (d.hasSection(.init(.job, draft.name)) || d.hasSection(.init(.photos, draft.name))) {
+        if isNew && d.hasJobNamed(draft.name) {
             error = "A job called \"\(draft.name)\" already exists."
             return
         }

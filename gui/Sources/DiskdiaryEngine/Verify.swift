@@ -190,6 +190,12 @@ func runVerify(_ job: String, _ depth: String, _ mode: String, _ snapshot: Strin
     let vstate = "\(dest)/\(VERIFY_STATE)"
     let params = "\(snapname) \(depth) \(vmode)"
 
+    // The state is on the backup disk: links in it (to files elsewhere)
+    // are never followed. Such a state is thrown away.
+    if existsOrLink(vstate) && !isPlainTree(vstate) {
+        jobLog(job, "check: the saved state was not plain files; starting over")
+        removeTree(vstate)
+    }
     // Resume a stopped check with the same settings; otherwise start over.
     var c = VerifyCounts(), next = 1, resumed = false
     if isFile("\(vstate)/params"), (readText("\(vstate)/params") ?? "").chompingNewlines == params, isFile("\(vstate)/acc") {

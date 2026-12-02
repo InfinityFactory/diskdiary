@@ -22,7 +22,7 @@ func cmdRestore(_ argv: [String]) {
     var snap = pos[1], to = pos.count == 4 ? pos[3] : ""
     _ = selectBackupJobs([job])
     let src = jcfg(job, "source"), dest = jcfg(job, "dest")
-    if !isFile("\(dest)/\(MARKER)") { die("\(job): destination not available (\(dest))") }
+    _ = availableDest(job)
     if snap == "latest" { snap = readLink("\(dest)/latest") ?? "" }
     guard isSnapshotName(snap) && isDir("\(dest)/\(snap)") else { die("\(job): no snapshot '\(pos[1])' (see: diskdiary list \(job))") }
     guard let rel = jobRelpath(job, what) else { die("\(what) is not in the source of \(job) (\(src))") }
@@ -163,10 +163,16 @@ private func settingLine(_ line: String, _ key: String) -> Bool {
     return rest.first == "="
 }
 
-/// The sections to add for the backup in DIR: dest becomes DIR and the
-/// keepalives point at DIR's volume (the disk may have a new name here).
-/// Keepalives in SKIP are left out.
-func adoptText(_ b: String, _ skip: [String]) -> String {
+/// The settings adopt never takes from a disk: they could delete files on
+/// this Mac (rsync_options such as --remove-source-files, delete_source).
+let ADOPT_LEFT_OUT = ["rsync_options", "delete_source"]
+
+/// The sections to add for the backup in DIR: only the job JOB that its
+/// marker names and its keepalives, never [global] or anything else the
+/// file holds (it is on a disk that may come from someone else). dest becomes
+/// DIR and the keepalives point at DIR's volume (the disk may have a new
+/// name here). Keepalives in SKIP are left out.
+func adoptText(_ b: String, _ job: String, _ skip: [String]) -> String {
     let mp = volInfo(b, "MountPoint") ?? ""
     var section = "", name = ""
     var lines = (readText(b + "/" + JOBFILE) ?? "").components(separatedBy: "\n")
@@ -174,8 +180,20 @@ func adoptText(_ b: String, _ skip: [String]) -> String {
     var out: [String] = []
     for var line in lines {
         if line.hasPrefix("#") { continue }
-        if let (s, n) = sectionHeader(line) { section = s; name = n }
-        if section == "keepalive" && skip.contains(name) { continue }
+        if let (s, n) = sectionHeader(line) {
+            section = s; name = n
+        } else if line.drop(while: { $0 == " " || $0 == "\t" }).hasPrefix("[") {
+            section = "other"; name = ""     // [global], [photos] or unknown: dropped
+        }
+        switch section {
+        case "job" where name == job: break
+        case "keepalive" where !skip.contains(name): break
+        default: continue
+        }
+        if section == "job", let k = ADOPT_LEFT_OUT.first(where: { settingLine(line, $0) }) {
+            out.append("# '\(k)' from the backup disk was left out; set it here again if you want it")
+            continue
+        }
         if section == "job" && settingLine(line, "dest") {
             line = "dest = \(b)"
         } else if section == "keepalive" && !mp.isEmpty && settingLine(line, "volume") {
@@ -230,7 +248,7 @@ func cmdAdopt(_ argv: [String]) {
         for k in saved.keepalives {
             if KEEPALIVES.contains(k) || newKas.contains(k) { skip.append(k) } else { newKas.append(k) }
         }
-        text += "\n# added by 'diskdiary adopt' from \(b)\n" + adoptText(b, skip).chompingNewlines + "\n"
+        text += "\n# added by 'diskdiary adopt' from \(b)\n" + adoptText(b, job, skip).chompingNewlines + "\n"
         newJobs.append(job)
         report.append("\(job): the backup in \(b) (\(n) snapshot(s))")
         if !isDir(src) { missing.append("\(job): the source \(src) is not on this Mac; connect it, or change 'source' in the config") }
