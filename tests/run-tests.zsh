@@ -603,8 +603,14 @@ mkdir -p "$SRC/My Folder"; print x > "$SRC/My Folder/f.txt"
 write_conf "rsync_options = '--exclude=My Folder'"
 check "quoted rsync_options keep a space inside one option" eval 'dd_ --quiet run main && test ! -e "$DEST/latest/My Folder" && test -e "$DEST/latest/docs"'
 rm -rf "$SRC/My Folder"; write_conf
+# Real snapshots are moved two hours back, so min_interval has passed and
+# only the 2099 folder could hold the backup back. (Without this the test
+# passed only when earlier runs had bumped a name into the future.)
+for s in $(snaps); do
+  mv "$DEST/$s" "$DEST/$(date -v-2H -j -f %Y-%m-%d_%H%M%S "$s" +%Y-%m-%d_%H%M%S)"
+done
+s_before=$(snaps | tail -n 1); ln -sfn "$s_before" "$DEST/latest"
 # (compared by name: retention may prune an older snapshot meanwhile)
-s_before=$(snaps | grep -v '^2099' | tail -n 1)
 mkdir "$DEST/2099-01-01_000000"
 dd_ auto 2>/dev/null
 check "a snapshot dated in the future does not hold automatic backups back" eval '[[ $(snaps | grep -v "^2099" | tail -n 1) > $s_before ]]'
