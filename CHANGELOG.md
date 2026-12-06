@@ -3,6 +3,13 @@
 All notable changes are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.3.9 - 2026-12-06
+
+- The menu showed no jobs after updating to 1.3.8, only its header and
+  the Settings…, Logs and Quit buttons (Settings still listed them all).
+  The jobs are back; with many of them they still scroll, so the buttons
+  stay on screen.
+
 ## 1.3.8 - 2026-12-06
 
 - The app tells you when a new version is out: about once a day it asks

@@ -7,6 +7,8 @@ struct MenuPanel: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
     @State private var turningOn = false
+    /// The height the jobs need, measured: the scroll view is given it.
+    @State private var contentHeight: CGFloat = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -14,12 +16,16 @@ struct MenuPanel: View {
             Divider()
             updateRow
             // With many jobs the panel would run past the bottom of the
-            // screen and hide the footer: then the jobs scroll instead.
-            ViewThatFits(in: .vertical) {
+            // screen and hide the footer: then the jobs scroll instead. The
+            // scroll view gets the height of what it holds, up to the
+            // screen's room: left to itself in the menu's window it takes
+            // no height at all, and the jobs vanished (1.3.8).
+            ScrollView {
                 content
-                ScrollView { content }.scrollBounceBehavior(.basedOnSize)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
             }
-            .frame(maxHeight: maxContentHeight)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: min(max(contentHeight, 40), maxContentHeight))
             Divider()
             footer
         }
