@@ -26,8 +26,11 @@ readonly NAME="diskdiary local signing 2"
 readonly OLD_NAME="diskdiary local signing"
 readonly APP=${1:?usage: sign-local.sh APP}
 [[ -d $APP ]] || { print -u2 "sign-local: no app at $APP"; exit 1; }
-# The diskdiary command inside the app: nested code is signed before the
-# bundle that seals it.
+# The diskdiary command inside the app, for use in Terminal. It keeps the
+# ad-hoc signature build-app.sh gave it: it holds no permissions of its own
+# (the app and its agents run the engine inside DiskDiary itself), and the
+# app's signature seals it, so changing it breaks the app's signature.
+# Signing it with the key too cost two more password prompts per install.
 readonly CLI=$APP/Contents/Resources/diskdiary
 [[ -f $CLI ]] || { print -u2 "sign-local: no diskdiary command at $CLI"; exit 1; }
 
@@ -97,10 +100,11 @@ fi
 
 # Signing asks for your login password to let codesign use the key: choose
 # "Allow", not "Always Allow", so no other program can use it unasked.
-# One codesign run signs the nested command first, then the bundle (paths
-# are signed in order), so the key is asked for once.
+# macOS asks twice for one signature (measured on macOS 26), so only the
+# app is signed with the key.
+codesign --verify --strict "$CLI" || { print -u2 "sign-local: $CLI is not signed (build it with build-app.sh)"; exit 1; }
 sign() {
-  codesign --force --sign "$hash" --options runtime --timestamp=none "$CLI" "$APP"
+  codesign --force --sign "$hash" --options runtime --timestamp=none "$APP"
 }
 if (( ${#kc} )); then
   # codesign only finds identities in the keychain search list.

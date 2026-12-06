@@ -3,6 +3,14 @@
 All notable changes are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.4.0 - 2026-12-06
+
+- Installing or updating the app asks for your login password twice
+  instead of four times: only the app is signed with your personal
+  certificate. The `diskdiary` command inside it keeps a plain (ad-hoc)
+  signature; it holds no permissions of its own, and the app's signature
+  covers it.
+
 ## 1.3.9 - 2026-12-06
 
 - The menu showed no jobs after updating to 1.3.8, only its header and

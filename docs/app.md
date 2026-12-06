@@ -12,7 +12,7 @@ signing 2", created in your login keychain on the first install. Its key
 cannot be exported, never leaves your Mac and is not tied to any Apple
 account. Because every
 update is signed with the same certificate, permissions such as Full Disk
-Access keep working after updates. Each install asks for your
+Access keep working after updates. Each install asks twice for your
 login password to let `codesign` use the key: choose **Allow**, not
 **Always Allow**, so no other program can sign with it without asking (one
 that could would look like DiskDiary to macOS and get its permissions).
