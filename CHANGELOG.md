@@ -3,6 +3,26 @@
 All notable changes are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.3.8 - 2026-12-06
+
+- The app tells you when a new version is out: about once a day it asks
+  GitHub which version is the latest (nothing about you or your backups is
+  sent), and the menu shows "DiskDiary X is available" with an Update…
+  button. The button opens Terminal with the update commands: Homebrew's
+  (`brew upgrade diskdiary`, then `diskdiary-app`) when DiskDiary was
+  installed with Homebrew, otherwise the install script. Settings → About
+  has Check Now and a switch to turn the check off. See docs/app.md,
+  "Updating".
+- With many jobs the menu ran past the bottom of the screen, half hiding
+  Settings…, Logs and Quit. The jobs now scroll and the buttons stay in
+  view.
+- A photo import's Import Now is grey, with "Connect the iPhone with a
+  cable to import", while its iPhone is not connected by USB. It used to be
+  offered whenever the photos folder's disk was connected.
+- The speed of a running backup (MB/s) was cut off in the menu when the
+  folder being copied had a long name. The folder now has a line of its
+  own, under how much is copied and how fast.
+
 ## 1.3.7 - 2026-12-02
 
 - `install.sh` stopped with "chmod: --: No such file or directory" right

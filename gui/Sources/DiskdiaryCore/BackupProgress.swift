@@ -68,6 +68,13 @@ public struct BackupProgress: Codable, Sendable, Equatable {
 
     /// "12.4 GB copied · 88 MB/s · in Photos/2026", nil when there is nothing to add.
     public var detail: String? {
+        let parts = [amounts, folder.isEmpty ? nil : "in \(folder)"].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// "12.4 GB of 1.09 TB copied · 88 MB/s": the menu shows it on a line of
+    /// its own, so a long folder name never hides the speed.
+    public var amounts: String? {
         var parts: [String] = []
         if done > 0 {
             if copied > 0 {
@@ -78,7 +85,6 @@ public struct BackupProgress: Codable, Sendable, Equatable {
             }
         }
         if let rate, rate > 0 { parts.append("\(Self.size(rate))/s") }
-        if !folder.isEmpty { parts.append("in \(folder)") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 

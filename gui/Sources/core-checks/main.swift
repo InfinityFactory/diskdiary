@@ -265,6 +265,7 @@ check("progress counts files that did not change", bp.percent == 50 && bp.headli
       && bp.detail == "nothing new to copy yet · in a/b")
 var bpCopy = bp; bpCopy.copied = 2_000_000; bpCopy.toCopy = 4_000_000; bpCopy.rate = 1_000_000
 check("progress while copying", bpCopy.headline.hasPrefix("Copying new files: ") && bpCopy.detail?.contains("/s") == true && bpCopy.detail?.contains(" of ") == true)
+check("the menu's amounts line keeps the speed and leaves out the folder", bpCopy.amounts?.contains("/s") == true && bpCopy.amounts?.contains(" in ") == false)
 var bpOver = bp; bpOver.done = 1200
 check("more files than last time: no wrong total, never 100%", bpOver.percent == 99 && !bpOver.headline.contains("of about"))
 check("a step's own percentage is used", BackupProgress(pid: 1, phase: "Backing up the iPhone 42%").percent == 42 && BackupProgress(pid: 1, phase: "Deleting old snapshots").percent == nil)
@@ -337,6 +338,21 @@ check("the home folder needs it", fda(fh)?.hasPrefix("Your home folder includes"
 check("Pictures needs it for the Photos library", fda(fh + "/Pictures") == "This folder includes the Photos library, which macOS shows only to apps with Full Disk Access.")
 check("a folder inside Mail needs it", fda(fh + "/Library/Mail/V10") == "This folder is part of Mail, which macOS shows only to apps with Full Disk Access.")
 check("an iPhone job needs it", FullDiskAccess.reason(source: "", iphone: true, home: fh) != nil)
+
+print("update check")
+check("reads versions with or without v", UpdateCheck.parse("v1.3.8") == [1, 3, 8] && UpdateCheck.parse("1.4") == [1, 4])
+check("refuses what is not a plain version", UpdateCheck.parse("1.3.8-beta") == nil && UpdateCheck.parse("1") == nil
+      && UpdateCheck.parse("1..3") == nil && UpdateCheck.parse("1.3.8; rm -rf ~") == nil && UpdateCheck.parse("１.２") == nil
+      && UpdateCheck.parse("1.2.3.4.5") == nil && UpdateCheck.parse("") == nil)
+check("compares versions as numbers", UpdateCheck.isNewer("1.3.10", than: "1.3.9") && UpdateCheck.isNewer("v2.0", than: "1.9.9")
+      && UpdateCheck.isNewer("1.3.7.1", than: "1.3.7"))
+check("same or older is not newer", !UpdateCheck.isNewer("1.3.7", than: "1.3.7") && !UpdateCheck.isNewer("1.3.0", than: "1.3")
+      && !UpdateCheck.isNewer("1.3.6", than: "1.3.7") && !UpdateCheck.isNewer("junk", than: "1.0"))
+check("reads tag_name from GitHub's answer",
+      UpdateCheck.latestVersion(fromJSON: Data(#"{"tag_name":"v1.4.0","name":"x"}"#.utf8)) == "1.4.0"
+      && UpdateCheck.latestVersion(fromJSON: Data(#"{"tag_name":"v1.4.0\n"}"#.utf8)) == nil
+      && UpdateCheck.latestVersion(fromJSON: Data(#"{"message":"Not Found"}"#.utf8)) == nil
+      && UpdateCheck.latestVersion(fromJSON: Data("<html>".utf8)) == nil)
 engineChecks { check($0, $1) }
 
 print(failures == 0 ? "core checks passed" : "core checks: \(failures) failed")

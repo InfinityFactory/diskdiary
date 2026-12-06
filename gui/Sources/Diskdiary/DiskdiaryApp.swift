@@ -187,6 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             SelfTest.refuseUnlessSandboxed(configPath: m.configPath)
             #endif
             m.start()
+            Updater.shared.start()
             // Notifications come from `DiskDiary --notify`; asking here
             // shows macOS's permission prompt while the user is at the Mac,
             // not at the first automatic backup.

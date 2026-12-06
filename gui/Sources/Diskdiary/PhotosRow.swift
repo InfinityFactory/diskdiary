@@ -12,6 +12,8 @@ struct PhotosRow: View {
     private var busy: Bool { model.busyJobs.contains(job.name) }
     private var photos: PhotosJob? { job.photos }
     private var isRunning: Bool { run != nil || model.isRunning(job) }
+    /// Its iPhone is connected by USB (Import Now needs it).
+    private var iPhoneHere: Bool { ConnectedIPhones.shared.isConnected(photos?.device ?? "") }
     /// The last status showed it running, and it has ended since.
     private var endedSinceStatus: Bool { run == nil && job.running && !model.isRunning(job) }
 
@@ -35,13 +37,14 @@ struct PhotosRow: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
         .contextMenu { actions }
+        .onAppear { ConnectedIPhones.shared.start() }
     }
 
     @ViewBuilder private var actions: some View {
         Button("Open Log") { model.openLogs(job: job.name) }
         Button("Show Photos in Finder") { reveal(job.dest) }
         if job.state == "ready" && !isRunning {
-            Button("Import Now") { model.backUp(job.name) }
+            Button("Import Now") { model.backUp(job.name) }.disabled(!iPhoneHere)
         }
         Divider()
         Button("Edit Photo Import…") { SettingsWindow.show() }
@@ -113,10 +116,19 @@ struct PhotosRow: View {
                         .lineLimit(4).fixedSize(horizontal: false, vertical: true)
                 }
                 lastProblem
+                if !iPhoneHere {
+                    caption("Connect the iPhone with a cable to import")
+                }
                 HStack(spacing: 6) {
-                    Button { model.backUp(job.name) } label: { Label("Import Now", systemImage: "play.fill") }
-                        .buttonStyle(.borderedProminent)
-                        .help("Connect the iPhone with a cable and unlock it first")
+                    if iPhoneHere {
+                        Button { model.backUp(job.name) } label: { Label("Import Now", systemImage: "play.fill") }
+                            .buttonStyle(.borderedProminent)
+                            .help("Unlock the iPhone first")
+                    } else {
+                        Button { } label: { Label("Import Now", systemImage: "play.fill") }
+                            .disabled(true)
+                            .help("The iPhone is not connected by cable")
+                    }
                     Button("Show in Finder") { reveal(job.dest) }
                 }
                 .controlSize(.small)

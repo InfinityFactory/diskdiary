@@ -62,6 +62,7 @@ struct AboutTab: View {
                     LabeledContent("Copyright") { Text(copyright).multilineTextAlignment(.trailing) }
                 }
             }
+            if Updater.shared.enabled { updates }
             Section("Licence") {
                 Text("DiskDiary is free software: you can use, study, share and change it under the GNU General Public License, version 3 only. It comes with no warranty.")
                     .fixedSize(horizontal: false, vertical: true)
@@ -81,6 +82,48 @@ struct AboutTab: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    @ViewBuilder private var updates: some View {
+        @Bindable var u = Updater.shared
+        Section("Updates") {
+            VStack(alignment: .leading, spacing: 2) {
+                Toggle("Check for updates automatically", isOn: $u.automatic)
+                Text("About once a day DiskDiary asks GitHub which version is the latest. Nothing about you or your backups is sent.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Group {
+                    if u.checking {
+                        Text("Checking…")
+                    } else if let e = u.checkError {
+                        Text(e).foregroundStyle(.orange)
+                    } else if let v = u.available {
+                        Text("DiskDiary \(v) is available.")
+                    } else if let t = u.lastChecked {
+                        Text("DiskDiary is up to date (checked \(t.formatted(.relative(presentation: .named)))).")
+                    } else {
+                        Text("Not checked yet.")
+                    }
+                }
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                if u.available != nil {
+                    Button("Update…") { u.update(backupRunning: model.anyRunning) }
+                        .buttonStyle(.borderedProminent)
+                } else {
+                    Button("Check Now") { Task { await u.check(explicit: true) } }
+                        .disabled(u.checking)
+                }
+            }
+            Text(u.homebrewPrefix != nil
+                 ? "Installed with Homebrew: the update runs brew upgrade diskdiary and builds the new app, in Terminal."
+                 : "The update runs DiskDiary's installer in Terminal, which builds the new version on this Mac.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private func link(_ title: String, _ url: String) -> some View {

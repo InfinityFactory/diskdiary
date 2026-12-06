@@ -66,6 +66,26 @@ Move the app to `/Applications` **before** turning on automatic backups:
 the launchd agents run the copy of `diskdiary` inside the app, so if you
 move the app later, turn automatic backups off and on again.
 
+## Updating
+
+About once a day the app asks GitHub which version is the latest (nothing
+about you or your backups is sent). When there is a newer one, the menu
+shows **DiskDiary X is available** with an **Update…** button; Settings →
+About has the same button, **Check Now**, and a switch to turn the check
+off.
+
+**Update…** opens Terminal with the commands that update DiskDiary, so you
+see everything that runs:
+
+- installed with Homebrew: `brew update`, `brew upgrade diskdiary`, then
+  `diskdiary-app` to build the new app;
+- otherwise: the install script above, into the folder the app is in.
+
+DiskDiary quits while the new app is installed and opens again at the end.
+The app never replaces itself in the background. An app from the
+ready-made download is replaced by one built on your Mac, so macOS asks for
+Full Disk Access once more.
+
 ## The menu
 
 DiskDiary lives in the menu bar (top right of the screen). It appears in

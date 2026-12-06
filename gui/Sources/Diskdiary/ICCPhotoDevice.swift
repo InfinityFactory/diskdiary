@@ -1,6 +1,7 @@
 import DiskdiaryCore
 import Foundation
 import ImageCaptureCore
+import Observation
 
 /// An iPhone connected by USB, through ImageCaptureCore (the framework
 /// Image Capture and Photos use). ImageCaptureCore calls back on the main
@@ -339,4 +340,82 @@ extension ICCPhotoDevice: ICCameraDeviceDelegate {
     func cameraDevice(_ camera: ICCameraDevice, didReceivePTPEvent eventData: Data) {}
     func cameraDevice(_ cameraDevice: ICCameraDevice, shouldGetThumbnailOf item: ICCameraItem) -> Bool { false }
     func cameraDevice(_ cameraDevice: ICCameraDevice, shouldGetMetadataOf item: ICCameraItem) -> Bool { false }
+}
+
+/// The iPhones connected by USB right now, kept up to date for the menu, so
+/// a photo import's Import Now is offered only when its iPhone is there.
+/// Only lists devices: it opens no session, so the iPhone is not asked
+/// anything.
+@MainActor @Observable
+final class ConnectedIPhones {
+    static let shared = ConnectedIPhones()
+
+    /// Normalized UDIDs of the connected iPhones and iPads.
+    private(set) var udids: Set<String> = []
+    /// The first listing has arrived: before it, nothing is known.
+    private(set) var known = false
+    @ObservationIgnored private var watcher: Watcher?
+
+    /// Starts watching (once); called when a photo import is shown.
+    func start() {
+        guard watcher == nil, !SelfTest.active else { return }
+        let w = Watcher()
+        watcher = w
+        w.start()
+        // Should ImageCaptureCore never say it has listed the local devices,
+        // what it has found by then is the answer.
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            ConnectedIPhones.shared.enumerated()
+        }
+    }
+
+    /// The iPhone of a photo import is connected (any iPhone when `udid` is
+    /// empty). True while that is not known yet, and in the self-test.
+    func isConnected(_ udid: String) -> Bool {
+        if SelfTest.active || !known { return true }
+        return udid.isEmpty ? !udids.isEmpty : udids.contains(ICCPhotoDevice.normalized(udid))
+    }
+
+    fileprivate func update(_ cams: [ICCameraDevice]) {
+        let now = Set(cams.map { ICCPhotoDevice.normalized(ICCPhotoDevice.udid(of: $0)) })
+        if now != udids { udids = now }
+    }
+
+    fileprivate func enumerated() { if !known { known = true } }
+
+    /// Never let go (the app keeps it): ImageCaptureCore's delegate is
+    /// `assign`, see Finder.stop.
+    @MainActor
+    private final class Watcher: NSObject, ICDeviceBrowserDelegate {
+        let browser = ICDeviceBrowser()
+        var cams: [ICCameraDevice] = []
+
+        func start() {
+            browser.delegate = self
+            browser.browsedDeviceTypeMask = ICDeviceTypeMask(
+                rawValue: ICDeviceTypeMask.camera.rawValue | ICDeviceLocationTypeMask.local.rawValue) ?? .camera
+            browser.start()
+        }
+
+        nonisolated func deviceBrowser(_ browser: ICDeviceBrowser, didAdd device: ICDevice, moreComing: Bool) {
+            MainActor.assumeIsolated {
+                guard let cam = device as? ICCameraDevice, cam.usbVendorID == 0x05AC,
+                      cam.transportType == ICDeviceTransport.transportTypeUSB.rawValue else { return }
+                if !cams.contains(where: { $0 === cam }) { cams.append(cam) }
+                ConnectedIPhones.shared.update(cams)
+            }
+        }
+
+        nonisolated func deviceBrowser(_ browser: ICDeviceBrowser, didRemove device: ICDevice, moreGoing: Bool) {
+            MainActor.assumeIsolated {
+                cams.removeAll { $0 === device }
+                ConnectedIPhones.shared.update(cams)
+            }
+        }
+
+        nonisolated func deviceBrowserDidEnumerateLocalDevices(_ browser: ICDeviceBrowser) {
+            MainActor.assumeIsolated { ConnectedIPhones.shared.enumerated() }
+        }
+    }
 }

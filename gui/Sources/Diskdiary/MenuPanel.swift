@@ -12,7 +12,14 @@ struct MenuPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             Divider()
-            content
+            updateRow
+            // With many jobs the panel would run past the bottom of the
+            // screen and hide the footer: then the jobs scroll instead.
+            ViewThatFits(in: .vertical) {
+                content
+                ScrollView { content }.scrollBounceBehavior(.basedOnSize)
+            }
+            .frame(maxHeight: maxContentHeight)
             Divider()
             footer
         }
@@ -32,6 +39,35 @@ struct MenuPanel: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+    }
+
+    /// Room for the jobs: the screen's usable height (without menu bar and
+    /// Dock) less the header, footer and a margin.
+    private var maxContentHeight: CGFloat {
+        let screen = NSScreen.main?.visibleFrame.height ?? 800
+        let update: CGFloat = Updater.shared.available != nil ? 40 : 0
+        return max(200, screen - 120 - update - 24)
+    }
+
+    /// A newer DiskDiary on GitHub (Settings → About can turn the check off).
+    @ViewBuilder private var updateRow: some View {
+        let u = Updater.shared
+        if u.enabled, let v = u.available {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.down.circle.fill").foregroundStyle(.tint)
+                Text("DiskDiary \(v) is available").lineLimit(1)
+                Spacer()
+                if let url = URL(string: AboutTab.homepage + "/blob/main/CHANGELOG.md") {
+                    Link("What's New", destination: url).font(.callout)
+                }
+                Button("Update…") { u.update(backupRunning: model.anyRunning) }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            Divider()
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -275,11 +311,17 @@ struct JobRow: View {
 
     /// The second line of a backup's progress: what it copied, how fast, where.
     @ViewBuilder private func progressDetail(_ p: BackupProgress?) -> some View {
-        if let d = p?.detail {
-            Text(d)
+        if let a = p?.amounts {
+            Text(a)
                 .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                .lineLimit(1).truncationMode(.tail)
+                .help(a)
+        }
+        if let f = p?.folder, !f.isEmpty {
+            Text("in \(f)")
+                .font(.caption).foregroundStyle(.secondary)
                 .lineLimit(1).truncationMode(.middle)
-                .help(d)
+                .help(f)
         }
     }
 
