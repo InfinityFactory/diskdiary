@@ -246,7 +246,7 @@ print more > "$SRC/docs/d.txt"
 out=$(dd_ run --progress main | tr '\r' '\n')
 check "run --progress prints percentages when not on a terminal" eval '[[ $out == *[0-9]%* ]]'
 check "run --progress prints the dry-run totals first" eval '[[ ${${(f)out}[(r)diskdiary-total: *]} == "diskdiary-total: "<->" "<-> ]]'
-check "run --progress reports every file handled, changed or not" eval 'p=${${(M)${(f)out}:#diskdiary-progress: *}[-1]#diskdiary-progress: } && (( $(jget "$p" done) >= 5 )) && [[ $(jget "$p" phase) == "Checking files" ]]'
+check "run --progress reports every file handled, changed or not" eval 'p=${${(M)${(f)out}:#diskdiary-progress: *}[-1]#diskdiary-progress: } && (( $(jget "$p" done) >= 5 )) && [[ $(jget "$p" phase) == "Looking for changes" ]]'
 check "run --progress reports the dry run too" eval '[[ $out == *"diskdiary-progress: "*"Looking for what changed"*"diskdiary-total: "* ]]'
 check "the statistics are in the job log, the files are not" eval 'grep -q "^Number of files: " "$TMP/logs/main.log" && ! grep -q "@dd" "$TMP/logs/main.log"'
 n_before=$(nsnaps)

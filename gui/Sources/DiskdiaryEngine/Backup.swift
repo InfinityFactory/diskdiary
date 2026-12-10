@@ -378,7 +378,7 @@ func runJob(_ job: String, _ mode: String) -> Int32 {
         let watchargs = ["--log-file=\(stl)", "--log-file-format="]
         // About as many entries as the last snapshot, for the progress.
         let lastTotal = latest.isEmpty ? nil : snapshotCounts(dest, latest).flatMap { Int($0[0]) }
-        let checking = latest.isEmpty ? "Copying the first backup" : "Checking files"
+        let checking = latest.isEmpty ? "Copying the first backup" : "Looking for changes"
         // -v: what rsync copies, on stdout as it goes.
         if VERBOSE { statargs.append("--itemize-changes") }
 

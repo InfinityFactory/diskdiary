@@ -3,6 +3,12 @@
 All notable changes are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.4.1 - 2026-12-10
+
+- While a backup compares the files to find what changed, the app now says
+  "Looking for changes" instead of "Checking files", which read like the
+  backup check (`verify`).
+
 ## 1.4.0 - 2026-12-06
 
 - Installing or updating the app asks for your login password twice

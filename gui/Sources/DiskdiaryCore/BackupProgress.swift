@@ -6,7 +6,7 @@ import Foundation
 public struct BackupProgress: Codable, Sendable, Equatable {
     /// The process doing the backup.
     public var pid: Int
-    /// What is going on: "Checking files", "Deleting old snapshots", ...
+    /// What is going on: "Looking for changes", "Deleting old snapshots", ...
     public var phase: String
     /// Files and folders handled so far, 0 when the step doesn't count them.
     public var done: Int

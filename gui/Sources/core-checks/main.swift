@@ -260,8 +260,8 @@ check("a folder, a file in place and a new link are not changes", ["@dd cd      
 check("copied, changed and deleted entries are changes", ["@dd >f+++++++++ 3 new.bin", "@dd >f.s....... 3 d/f3", "@dd cd+++++++++ 64 n/", "@dd .d..t...... 64 d/", "@dd *deleting   0 old"].allSatisfy { RsyncItem.parse($0)?.changed == true })
 check("other lines are not entries", RsyncItem.parse("Number of files: 9") == nil && RsyncItem.parse("@dd") == nil && RsyncItem.parse("@dd nonsense here it is") == nil)
 check("the top folder has no name", RsyncItem.parse("@dd .d          160 ./")?.folder == "")
-let bp = BackupProgress(pid: 1, phase: "Checking files", done: 500, total: 1000, folder: "a/b")
-check("progress counts files that did not change", bp.percent == 50 && bp.headline == "Checking files: \(500.formatted()) of about \(1000.formatted()) checked (50%)"
+let bp = BackupProgress(pid: 1, phase: "Looking for changes", done: 500, total: 1000, folder: "a/b")
+check("progress counts files that did not change", bp.percent == 50 && bp.headline == "Looking for changes: \(500.formatted()) of about \(1000.formatted()) checked (50%)"
       && bp.detail == "nothing new to copy yet · in a/b")
 var bpCopy = bp; bpCopy.copied = 2_000_000; bpCopy.toCopy = 4_000_000; bpCopy.rate = 1_000_000
 check("progress while copying", bpCopy.headline.hasPrefix("Copying new files: ") && bpCopy.detail?.contains("/s") == true && bpCopy.detail?.contains(" of ") == true)
