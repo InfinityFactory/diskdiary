@@ -102,6 +102,8 @@ fi
 # "Allow", not "Always Allow", so no other program can use it unasked.
 # macOS asks twice for one signature (measured on macOS 26), so only the
 # app is signed with the key.
+print "signing the app: macOS asks twice for your login password to let codesign use the key."
+print "This is expected. Enter it and choose \"Allow\" (not \"Always Allow\") both times."
 codesign --verify --strict "$CLI" || { print -u2 "sign-local: $CLI is not signed (build it with build-app.sh)"; exit 1; }
 sign() {
   codesign --force --sign "$hash" --options runtime --timestamp=none "$APP"

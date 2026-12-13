@@ -3,6 +3,14 @@
 All notable changes are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.4.3 - 2026-12-13
+
+- Installing or updating DiskDiary asks twice for your login password,
+  so that the app can be signed with your personal certificate. Terminal
+  now says this is expected just before it happens, and the app's
+  Update… question says so too (from the next update on, since the
+  question comes from the version you have).
+
 ## 1.4.2 - 2026-12-13
 
 - A question or message from the app (an alert, or a window to choose a

@@ -81,6 +81,10 @@ see everything that runs:
   `diskdiary-app` to build the new app;
 - otherwise: the install script above, into the folder the app is in.
 
+While the new app is signed, macOS asks twice for your login password
+(see above): this is expected, enter it and choose **Allow** both times.
+The Terminal window says so just before.
+
 DiskDiary quits while the new app is installed and opens again at the end.
 The app never replaces itself in the background. An app from the
 ready-made download is replaced by one built on your Mac, so macOS asks for

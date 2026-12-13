@@ -116,7 +116,9 @@ final class Updater {
             : ""
         guard Alerts.confirm(
             title: "Update DiskDiary to \(version)?",
-            text: how + " This takes a minute or two; DiskDiary then quits and opens again." + running,
+            text: how + " This takes a minute or two; DiskDiary then quits and opens again."
+                + "\n\nWhile the app is signed, macOS asks twice for your login password, so that DiskDiary's signing key can be used. This is expected: enter it and choose Allow (not Always Allow) both times."
+                + running,
             ok: "Update in Terminal") else { return }
         do {
             try openInTerminal(script())
