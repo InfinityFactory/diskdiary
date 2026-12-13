@@ -639,7 +639,7 @@ final class AppModel {
         p.message = "Choose a file or folder of \(job) to see its versions"
         p.prompt = "Show Versions"
         p.directoryURL = URL(fileURLWithPath: Paths.existingAncestor(source))
-        guard p.runModal() == .OK, let url = p.url else { return }
+        guard Alerts.runInFront(p) == .OK, let url = p.url else { return }
         open(VersionsTarget(job: job, path: url.path))
     }
 
@@ -987,7 +987,7 @@ enum Alerts {
         a.informativeText = text
         a.addButton(withTitle: ok)
         a.addButton(withTitle: "Cancel")
-        return a.runModal() == .alertFirstButtonReturn
+        return runInFront(a) == .alertFirstButtonReturn
     }
 
     static func show(title: String, text: String) {
@@ -996,7 +996,27 @@ enum Alerts {
         let a = NSAlert()
         a.messageText = title
         a.informativeText = text
-        a.runModal()
+        _ = runInFront(a)
+    }
+
+    /// Run A modally above every other app's windows. DiskDiary lives in the
+    /// menu bar, and macOS may refuse to activate it (another app keeps the
+    /// focus): a plain runModal then opens behind that app's windows, and
+    /// every DiskDiary control, the menu bar panel's included, only beeps
+    /// until the hidden alert is answered.
+    static func runInFront(_ a: NSAlert) -> NSApplication.ModalResponse {
+        a.layout()
+        a.window.level = .floating
+        a.window.center()
+        a.window.orderFrontRegardless()
+        return a.runModal()
+    }
+
+    /// The same for an open panel.
+    static func runInFront(_ p: NSOpenPanel) -> NSApplication.ModalResponse {
+        p.level = .floating
+        p.orderFrontRegardless()
+        return p.runModal()
     }
 
     static func chooseFolder(message: String, start: String?, canCreate: Bool) -> String? {
@@ -1011,7 +1031,7 @@ enum Alerts {
         if let start, !start.isEmpty {
             p.directoryURL = URL(fileURLWithPath: Paths.existingAncestor(start))
         }
-        return p.runModal() == .OK ? p.url?.path : nil
+        return runInFront(p) == .OK ? p.url?.path : nil
     }
 }
 

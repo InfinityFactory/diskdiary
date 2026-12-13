@@ -3,6 +3,13 @@
 All notable changes are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.4.2 - 2026-12-13
+
+- A question or message from the app (an alert, or a window to choose a
+  folder) could open behind other apps' windows. Until it was answered,
+  every button in the app, the menu bar panel's included, only made the
+  error sound. These windows now open above every other window.
+
 ## 1.4.1 - 2026-12-10
 
 - While a backup compares the files to find what changed, the app now says
